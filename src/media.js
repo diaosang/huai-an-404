@@ -3,8 +3,8 @@ const publicBase = import.meta.env.BASE_URL;
 export const media = { generated: false, assets: {}, stages: [], status: "" };
 
 document.documentElement.style.setProperty(
-  "--fallback-stranger",
-  `url("${publicBase}avatars/stranger.jpg")`,
+  "--fallback-ghost",
+  `url("${publicBase}ai/ghost-woman-fallback.jpg")`,
 );
 
 function resolveMediaUrl(value) {
@@ -44,7 +44,7 @@ export async function loadMedia() {
       );
       document.documentElement.style.setProperty(
         "--scare-photo",
-        `url("${publicBase}avatars/stranger.jpg")`,
+        `url("${publicBase}ai/ghost-woman-fallback.jpg")`,
       );
     }
     if (!media.generated) return;
