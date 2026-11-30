@@ -419,7 +419,8 @@ function acceptFriend() {
     true,
   );
   renderChat();
-  later(() => addMessage("stranger", "你终于肯开门了。"), 800);
+  later(() => addMessage("stranger", "你终于加我好友了。"), 800);
+  later(() => addMessage("stranger", "我想和你玩个游戏。"), 1700);
   later(
     () => addMessage("alan", "你通过了？快删掉它。不要打开它发的任何东西。"),
     2000,
@@ -428,7 +429,7 @@ function acceptFriend() {
     () =>
       addMessage(
         "stranger",
-        "陪她玩一会儿。赢了，就让你走。",
+        "我想和你玩个游戏。陪她玩一会儿，赢了，就让你走。",
         false,
         false,
         false,
@@ -447,18 +448,18 @@ function acceptFriend() {
           },
         ],
       ),
-    3300,
+    3600,
   );
   later(
     () =>
       addMessage(
         "stranger",
-        `<button id="open-mini" class="mini-card"><span class="mini-top">◉ 小程序</span><strong>捉 迷 藏</strong><span class="mini-art"><i>鼠</i><i>鼠</i><i>？</i></span><span class="mini-footer">槐安里儿童乐园 ${icon("arrow")}</span></button>`,
+        `<button id="open-mini" class="mini-card"><span class="mini-top">◉ 小程序</span><strong>捉　迷　藏</strong><span class="mini-art"><i>鼠</i><i>鼠</i><i>？</i></span><small>找出藏起来的朋友</small><span class="mini-footer">槐安里儿童乐园 ${icon("arrow")}</span></button>`,
         false,
         false,
         true,
       ),
-    4400,
+    4700,
   );
 }
 function openGame() {
@@ -664,24 +665,17 @@ function scare() {
 function doorPuzzle(found) {
   if (found < 3) {
     soundscape.knock({ count: 2, intensity: 0.67, pan: 0.26 });
+    toast("先把房间里的三个标记看完");
     return;
   }
   const panel = document.createElement("div");
   panel.className = "door-puzzle";
-  panel.innerHTML = `<button class="puzzle-close" aria-label="关闭">×</button><span class="paper-label">门上的四位密码</span><h2>你还记得，<br>她回家的时间吗？</h2><form id="door-form"><input inputmode="numeric" maxlength="4" pattern="[0-9]{4}" placeholder="— — — —" aria-label="输入四位归家时间" required autocomplete="off"><button class="green-btn">让她回家</button></form><span class="puzzle-error" role="status"></span>`;
+  panel.innerHTML = `<button class="puzzle-close" aria-label="关闭">×</button><span class="paper-label">房间调查记录</span><h2>门后没有密码锁</h2><p class="door-report">你已经看过日历、合照和电话。门牌上的「404」像是后来钉上去的，门缝里只有一阵很轻的风。</p><button class="green-btn" id="leave-room">结束调查</button><span class="puzzle-error" role="status">镜头还在晃动。你可以继续拖动查看房间。</span>`;
   $(".vr-modal").append(panel);
   panel.querySelector(".puzzle-close").onclick = () => panel.remove();
-  panel.querySelector("input").focus();
-  $("#door-form").onsubmit = (e) => {
-    e.preventDefault();
-    if (panel.querySelector("input").value === "0417") {
-      panel.remove();
-      finish();
-    } else {
-      panel.querySelector(".puzzle-error").textContent = "密码错误";
-      tone(90, 0.4, 0.1);
-      scare();
-    }
+  panel.querySelector("#leave-room").onclick = () => {
+    panel.remove();
+    finish();
   };
 }
 function finish() {

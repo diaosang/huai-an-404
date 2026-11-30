@@ -917,6 +917,9 @@ body:before {
   background: white;
   color: #3a4630;
   display: block;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
 }
 .mini-top {
   font-size: 9px;
@@ -928,7 +931,7 @@ body:before {
   font:
     600 23px "Noto Serif SC",
     serif;
-  letter-spacing: 8px;
+  letter-spacing: 5px;
   margin: 18px 0;
 }
 .mini-art {
@@ -1682,6 +1685,17 @@ body:before {
   font-size: 10px;
   color: #8b947b;
   line-height: 2;
+}
+.door-puzzle .door-report {
+  margin: 18px 0 22px;
+  font-size: 14px;
+  line-height: 1.9;
+  text-align: left;
+  color: #59634f;
+}
+.door-puzzle .puzzle-error {
+  margin-top: 14px;
+  color: #8b947b;
 }
 .door-puzzle input {
   display: block;

@@ -49,6 +49,7 @@ export function enterRoom(container, callbacks) {
     raf,
     seconds = 0,
     scared = false;
+  const startedAt = performance.now();
   const found = new Set();
   const descriptions = {
     calendar: "日历停在 2008 年 4 月 17 日。红圈旁写着：04:17，等妈妈回家。",
@@ -158,8 +159,10 @@ export function enterRoom(container, callbacks) {
     raf = requestAnimationFrame(render);
     if (paused) return;
     camera.rotation.order = "YXZ";
-    camera.rotation.y = yaw;
-    camera.rotation.x = pitch;
+    const elapsed = (performance.now() - startedAt) / 1000;
+    camera.rotation.y = yaw + Math.sin(elapsed * 0.58) * 0.015;
+    camera.rotation.x = pitch + Math.sin(elapsed * 0.41) * 0.006;
+    camera.rotation.z = Math.sin(elapsed * 0.33) * 0.003;
     renderer.render(scene, camera);
     hotspots.update(camera);
   }

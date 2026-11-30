@@ -438,7 +438,7 @@ export function enterRoom(container, { onClue, onScare, onDoor }) {
     "phone",
     "听筒里是一个孩子：妈妈说四点十七分回来。她没有骗我，对吗？",
   );
-  hotspot(door, "door", "门上有一把四位密码锁。");
+  hotspot(door, "door", "门牌上的 404 像是后来钉上去的，门缝里有一阵很轻的风。");
   // Larger invisible hit areas keep clues usable on a touch screen.
   targets.forEach((t) => {
     const hit = new THREE.Mesh(
@@ -556,8 +556,9 @@ export function enterRoom(container, { onClue, onScare, onDoor }) {
     if (paused) return;
     const t = (performance.now() - start) / 1000;
     camera.rotation.order = "YXZ";
-    camera.rotation.y = yaw;
-    camera.rotation.x = pitch;
+    camera.rotation.y = yaw + Math.sin(t * 0.58) * 0.018;
+    camera.rotation.x = pitch + Math.sin(t * 0.41) * 0.007;
+    camera.rotation.z = Math.sin(t * 0.33) * 0.004;
     camera.position.y = 1.65 + Math.sin(t * 0.6) * 0.008;
     flashlight.position.copy(camera.position);
     flashlight.target.position
