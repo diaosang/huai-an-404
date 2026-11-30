@@ -18,6 +18,7 @@ export const asset = (name, fallback = "") =>
   resolveMediaUrl(media.assets[name]) || fallback;
 
 export async function loadMedia() {
+  document.body.dataset.assetMode = "fallback";
   try {
     const response = await fetch(`${publicBase}ai/manifest.json`);
     if (!response.ok) return;
@@ -69,6 +70,7 @@ export async function loadMedia() {
       img.src = asset(img.dataset.avatar, img.src);
     });
   } catch {
+    document.body.dataset.assetStatus = "manifest unavailable";
     // The bundled temporary game remains playable when the asset pack is absent.
   }
 }
