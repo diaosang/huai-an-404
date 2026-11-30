@@ -91,9 +91,36 @@ const messages = {
     { text: "刚才有人用你的头像加我。" },
     { text: "名字也是你的名字。" },
     { text: "听我说，今晚不管谁加你，<strong>都不要通过。</strong>" },
+    {
+      text: "你先别挂，告诉我你现在听见了什么。",
+      choices: [
+        {
+          id: "knock",
+          label: "有人在敲门",
+          reply: "我听见门外有人敲门。",
+          response: "别开门。槐安里 404 号，早就没有住户了。",
+        },
+        {
+          id: "quiet",
+          label: "什么也没有",
+          reply: "什么也没有，可能是我多心了。",
+          response: "那就把音量调小。她会先叫你的名字，再敲第三下。",
+        },
+      ],
+    },
   ],
   stranger: [],
-  official: [],
+  official: [
+    {
+      text: "[系统] 槐安里便民服务向你推送了一条新通知。",
+      system: true,
+    },
+    {
+      text: "夜间巡查提醒：04:17 后请勿在楼道逗留。点击「服务」查看原文。",
+      card: true,
+      notice: true,
+    },
+  ],
   chen: [{ text: "明天老地方见？今晚先早点睡。" }],
   mom: [{ text: "天气凉了，记得关窗。" }],
 };
@@ -246,14 +273,46 @@ function renderChat() {
   body.innerHTML = `<div class="timestamp">${new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}</div>${current === "alan" && phase === "initial" ? '<div class="system-message">你们已经是好友了</div>' : ""}${messages[
     current
   ]
-    .map((m) =>
-      m.system
-        ? `<div class="system-message">${m.text}</div>`
-        : `<div class="message ${m.self ? "outgoing" : ""}">${av(m.self ? "self" : current)}<div class="bubble ${m.card ? "mini-bubble" : ""}">${m.text}</div></div>`,
-    )
+    .map((m) => {
+      if (m.system) return `<div class="system-message">${m.text}</div>`;
+      const choices = m.choices?.length
+        ? `<div class="choice-row" role="group" aria-label="选择回复">${m.choices
+            .map(
+              (choice) =>
+                `<button type="button" class="choice-button" data-choice="${choice.id}" ${choice.used ? "disabled" : ""}>${choice.label}</button>`,
+            )
+            .join("")}</div>`
+        : "";
+      const cardClass = m.card ? "mini-bubble" : "";
+      const noticeClass = m.notice ? " notice-bubble" : "";
+      return `<div class="message ${m.self ? "outgoing" : ""}">${av(m.self ? "self" : current)}<div class="bubble ${cardClass}${noticeClass}">${m.notice ? `<button type="button" class="notice-card" id="open-service">${m.text}<span>打开便民服务 ${icon("arrow")}</span></button>` : m.text}${choices}</div></div>`;
+    })
     .join("")}`;
   $("#open-mini")?.addEventListener("click", openGame);
+  body.querySelectorAll("[data-choice]").forEach((button) => {
+    button.onclick = () => selectChoice(button.dataset.choice);
+  });
+  $("#open-service")?.addEventListener("click", () => {
+    openCommunityFeed();
+    toast("已打开槐安里便民服务");
+  });
   body.scrollTop = body.scrollHeight;
+}
+
+function selectChoice(choiceId) {
+  const thread = messages[current] || [];
+  const prompt = [...thread].reverse().find((message) =>
+    message.choices?.some((choice) => choice.id === choiceId),
+  );
+  const choice = prompt?.choices?.find((item) => item.id === choiceId);
+  if (!choice || choice.used) return;
+  choice.used = true;
+  addMessage(current, escapeText(choice.reply), true);
+  if (choice.id === "knock") {
+    setCorruption(Math.max(corruption, 1));
+    soundscape.knock({ count: 3, intensity: 0.62, pan: -0.28 });
+  }
+  later(() => addMessage(current, choice.response), 850);
 }
 function selectChat(id) {
   contacts.find((contact) => contact.id === id).badge = "";
@@ -273,8 +332,8 @@ function selectChat(id) {
   renderChat();
   tone(540, 0.045, 0.025);
 }
-function addMessage(id, text, self = false, system = false, card = false) {
-  messages[id].push({ text, self, system, card });
+function addMessage(id, text, self = false, system = false, card = false, choices = []) {
+  messages[id].push({ text, self, system, card, choices });
   const c = contacts.find((c) => c.id === id);
   c.sub = text.replace(/<[^>]*>/g, "").slice(0, 28);
   c.time = "刚刚";
@@ -365,7 +424,31 @@ function acceptFriend() {
     () => addMessage("alan", "你通过了？快删掉它。不要打开它发的任何东西。"),
     2000,
   );
-  later(() => addMessage("stranger", "陪她玩一会儿。赢了，就让你走。"), 3300);
+  later(
+    () =>
+      addMessage(
+        "stranger",
+        "陪她玩一会儿。赢了，就让你走。",
+        false,
+        false,
+        false,
+        [
+          {
+            id: "who",
+            label: "她是谁？",
+            reply: "她是谁？",
+            response: "住在 404 的孩子。她只在电话里长大。",
+          },
+          {
+            id: "leave",
+            label: "我现在就走",
+            reply: "我现在就走，不陪你玩。",
+            response: "门已经替你关上了。现在，只有游戏能打开它。",
+          },
+        ],
+      ),
+    3300,
+  );
   later(
     () =>
       addMessage(
