@@ -22,6 +22,7 @@ function disposeRoom() {
 }
 
 const $ = (s) => document.querySelector(s);
+const publicBase = import.meta.env.BASE_URL;
 const icons = {
   chat: '<path d="M21 11a8 8 0 0 1-8 8H8l-5 3 1-6a8 8 0 1 1 17-5Z"/><circle cx="8" cy="11" r=".7"/><circle cx="13" cy="11" r=".7"/><circle cx="18" cy="11" r=".7"/>',
   users:
@@ -56,7 +57,7 @@ const icons = {
 const icon = (name, cls = "") =>
   `<svg class="icon ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name] || icons.chat}</svg>`;
 const av = (id, cls = "") =>
-  `<img class="avatar ${cls}" data-avatar="${id}" src="${asset(id, `/avatars/${id}.jpg`)}" alt="${id === "alan" ? "阿岚" : id === "stranger" ? "陌生联系人" : "联系人"}的头像">`;
+  `<img class="avatar ${cls}" data-avatar="${id}" src="${asset(id, `${publicBase}avatars/${id}.jpg`)}" alt="${id === "alan" ? "阿岚" : id === "stranger" ? "陌生联系人" : "联系人"}的头像">`;
 let phase = "initial",
   current = "alan",
   tab = "chat",

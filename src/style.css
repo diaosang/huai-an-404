@@ -2511,7 +2511,7 @@ body:before {
 .game-modal[data-realism="3"]:not(.has-ai-sprites) .ghost-mole {
   background:
     linear-gradient(transparent 10%, #17201180),
-    url("/avatars/stranger.jpg") center/cover;
+    url("../avatars/stranger.jpg") center/cover;
   width: 58px;
   left: calc(50% - 29px);
   filter: grayscale(1) contrast(2.5);

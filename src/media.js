@@ -1,9 +1,10 @@
 export const media = { generated: false, assets: {}, stages: [] };
 export const asset = (name, fallback = "") => media.assets[name] || fallback;
+const publicBase = import.meta.env.BASE_URL;
 
 export async function loadMedia() {
   try {
-    const response = await fetch("/ai/manifest.json");
+    const response = await fetch(`${publicBase}ai/manifest.json`);
     if (!response.ok) return;
     const manifest = await response.json();
     Object.assign(media, manifest);
