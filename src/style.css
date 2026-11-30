@@ -2511,7 +2511,7 @@ body:before {
 .game-modal[data-realism="3"]:not(.has-ai-sprites) .ghost-mole {
   background:
     linear-gradient(transparent 10%, #17201180),
-    url("../avatars/stranger.jpg") center/cover;
+    var(--fallback-stranger) center/cover;
   width: 58px;
   left: calc(50% - 29px);
   filter: grayscale(1) contrast(2.5);
@@ -2530,6 +2530,20 @@ body:before {
   background: #080a06 var(--scare-photo) center 38% / cover no-repeat;
 }
 .ai-assets-ready #jumpscare .ghost-face {
+  display: none;
+}
+/* AI generation can be enabled by dropping the prepared manifest into public/ai.
+   Fallback photographs keep the horror beat readable while the API is unavailable. */
+body[data-asset-mode="fallback"] .article-cover {
+  background-image:
+    linear-gradient(90deg, #111a16dc, #1f302050), var(--article-photo);
+  background-size: cover;
+  background-position: center;
+}
+body[data-asset-mode="fallback"] #jumpscare {
+  background: #080a06 var(--scare-photo) center 38% / cover no-repeat;
+}
+body[data-asset-mode="fallback"] #jumpscare .ghost-face {
   display: none;
 }
 #vr-canvas {

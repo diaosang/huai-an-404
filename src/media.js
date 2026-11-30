@@ -1,6 +1,21 @@
-export const media = { generated: false, assets: {}, stages: [] };
-export const asset = (name, fallback = "") => media.assets[name] || fallback;
 const publicBase = import.meta.env.BASE_URL;
+
+export const media = { generated: false, assets: {}, stages: [], status: "" };
+
+document.documentElement.style.setProperty(
+  "--fallback-stranger",
+  `url("${publicBase}avatars/stranger.jpg")`,
+);
+
+function resolveMediaUrl(value) {
+  if (!value || /^(data:|blob:|https?:)/i.test(value)) return value;
+  if (value.startsWith(publicBase)) return value;
+  if (value.startsWith("/")) return `${publicBase}${value.slice(1)}`;
+  return value;
+}
+
+export const asset = (name, fallback = "") =>
+  resolveMediaUrl(media.assets[name]) || fallback;
 
 export async function loadMedia() {
   try {
@@ -8,6 +23,29 @@ export async function loadMedia() {
     if (!response.ok) return;
     const manifest = await response.json();
     Object.assign(media, manifest);
+    media.assets = Object.fromEntries(
+      Object.entries(media.assets || {}).map(([name, url]) => [
+        name,
+        resolveMediaUrl(url),
+      ]),
+    );
+    media.stages = (media.stages || []).map((stage) =>
+      Object.fromEntries(
+        Object.entries(stage).map(([name, url]) => [name, resolveMediaUrl(url)]),
+      ),
+    );
+    document.body.dataset.assetMode = media.generated ? "ai" : "fallback";
+    document.body.dataset.assetStatus = media.status || "";
+    if (!media.generated) {
+      document.documentElement.style.setProperty(
+        "--article-photo",
+        `url("${publicBase}avatars/chen.jpg")`,
+      );
+      document.documentElement.style.setProperty(
+        "--scare-photo",
+        `url("${publicBase}avatars/stranger.jpg")`,
+      );
+    }
     if (!media.generated) return;
     const urls = [
       ...Object.values(media.assets),
