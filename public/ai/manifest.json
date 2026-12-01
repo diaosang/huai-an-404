@@ -1,6 +1,34 @@
 {
-  "generated": false,
-  "status": "API authentication failed (401). Current build uses temporary photo and procedural assets.",
-  "assets": {},
-  "stages": []
+  "generated": true,
+  "generator": "OpenAI gpt-image-2",
+  "assets": {
+    "alan": "/ai/alan.webp",
+    "stranger": "/ai/stranger.webp",
+    "chen": "/ai/chen.webp",
+    "mom": "/ai/mom.webp",
+    "self": "/ai/self.webp",
+    "article": "/ai/article.webp",
+    "roomPhoto": "/ai/room-view.webp",
+    "jumpscare": "/ai/jumpscare.webp"
+  },
+  "stages": [
+    {
+      "mole": "/ai/mole-1.webp",
+      "ghost": "/ai/ghost-1.webp",
+      "hole": "/ai/hole-1.webp",
+      "ground": "/ai/ground-1.webp"
+    },
+    {
+      "mole": "/ai/mole-2.webp",
+      "ghost": "/ai/ghost-2.webp",
+      "hole": "/ai/hole-2.webp",
+      "ground": "/ai/ground-2.webp"
+    },
+    {
+      "mole": "/ai/mole-3.webp",
+      "ghost": "/ai/ghost-3.webp",
+      "hole": "/ai/hole-3.webp",
+      "ground": "/ai/ground-3.webp"
+    }
+  ]
 }

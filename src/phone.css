@@ -186,13 +186,13 @@ body::before {
   border-radius: 4px;
   background: currentColor;
 }
-.phone-device:has(.call-modal, .vr-modal, .game-modal, #pause-screen)
+.phone-device:has(.call-modal, .game-modal, #pause-screen)
   .phone-status,
-.phone-device:has(.call-modal, .vr-modal, .game-modal, #pause-screen)
+.phone-device:has(.call-modal, .game-modal, #pause-screen)
   .phone-home {
   color: #fff;
 }
-.phone-device:has(.call-modal, .vr-modal, .game-modal, #pause-screen)
+.phone-device:has(.call-modal, .game-modal, #pause-screen)
   .phone-battery
   b {
   color: #191a20;
@@ -810,7 +810,7 @@ body::before {
   margin-left: auto;
 }
 .phone-device
-  .modal-backdrop:not(:has(.game-modal, .call-modal, .vr-modal))
+  .modal-backdrop:not(:has(.game-modal, .call-modal))
   .overlay-pause {
   display: none;
 }

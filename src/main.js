@@ -2,6 +2,7 @@ import "./style.css";
 import "./phone.css";
 import "./phone-overlays.css";
 import "./community.css";
+import "./room-photo.css";
 import { asset, loadMedia, applyGameMedia } from "./media.js";
 import { phoneMarkup } from "./phone.js";
 import {
@@ -12,14 +13,7 @@ import {
   renderCommunityProfile,
 } from "./community.js";
 import { createSoundscape } from "./soundscape.js";
-let roomModule;
-async function enterRoom(...args) {
-  roomModule ||= await import("./room.js");
-  if (phase === "room") roomModule.enterRoom(...args);
-}
-function disposeRoom() {
-  roomModule?.disposeRoom();
-}
+import { bindRoomPhoto, roomPhotoMarkup } from "./room-photo.js";
 
 const $ = (s) => document.querySelector(s);
 const publicBase = import.meta.env.BASE_URL;
@@ -37,7 +31,6 @@ const icons = {
   sound:
     '<path d="m10 5-5 4H2v6h3l5 4ZM14 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>',
   mute: '<path d="m10 5-5 4H2v6h3l5 4ZM16 9l6 6m0-6-6 6"/>',
-  full: '<path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/>',
   reset: '<path d="M3 10a9 9 0 1 1 1 8M3 3v7h7"/>',
   smile: '<circle cx="12" cy="12" r="9"/><path d="M8 15q4 5 8 0M8 8v2m8-2v2"/>',
   clip: '<path d="m8 13 7-7a3 3 0 0 1 4 4l-9 9a5 5 0 0 1-7-7l9-9"/>',
@@ -57,7 +50,7 @@ const icons = {
 const icon = (name, cls = "") =>
   `<svg class="icon ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name] || icons.chat}</svg>`;
 const av = (id, cls = "") =>
-  `<img class="avatar ${cls}" data-avatar="${id}" src="${asset(id, `${publicBase}avatars/${id}.jpg`)}" alt="${id === "alan" ? "阿岚" : id === "stranger" ? "陌生联系人" : "联系人"}的头像">`;
+  `<img class="avatar ${cls}" data-avatar="${id}" src="${asset(id, `${publicBase}ai/${id}.webp`)}" alt="${id === "alan" ? "阿岚" : id === "stranger" ? "陌生联系人" : "联系人"}的头像">`;
 let phase = "initial",
   current = "alan",
   tab = "chat",
@@ -71,6 +64,9 @@ let phase = "initial",
   gameActive = false,
   activeHole = -1,
   holeTimeout,
+  gameClock = 18,
+  gameFalseTaps = 0,
+  gameSpawnCount = 0,
   callCount = 0,
   started = false;
 const soundscape = createSoundscape();
@@ -85,6 +81,69 @@ function knockAfter(delay, expectedPhase, details) {
   }, delay);
 }
 let corruption = 0;
+let publicIp = "";
+let ipLookupFinished = false;
+let runtimeMessage;
+let runtimeTime;
+
+function detectDeviceLabel() {
+  const ua = navigator.userAgent || "";
+  const uaData = navigator.userAgentData;
+  if (/iPad|Macintosh/.test(ua) && navigator.maxTouchPoints > 1) {
+    return "iPad";
+  }
+  if (/iPhone/.test(ua)) return "iPhone";
+  if (/Android/i.test(ua)) {
+    const model = ua.match(/Android[^;)]*;\s*(?:[a-z]{2}(?:-[A-Z]{2})?;\s*)?([^;)]+?)(?:\s+Build[\s/][^;)]+)?[;)]/i)?.[1]?.trim();
+    if (model && !/^(K|wv)$/i.test(model)) return model;
+    return /Mobile/i.test(ua) || uaData?.mobile ? "Android 手机" : "Android 设备";
+  }
+  if (/Windows/i.test(ua)) return "Windows 电脑";
+  if (/Mac OS X|Macintosh/i.test(ua)) return "Mac 电脑";
+  if (/Linux/i.test(ua)) return "Linux 电脑";
+  if (uaData?.platform) return `${uaData.platform} 设备`;
+  return "未知设备";
+}
+
+let deviceLabel = detectDeviceLabel();
+if (navigator.userAgentData?.getHighEntropyValues) {
+  navigator.userAgentData
+    .getHighEntropyValues(["model", "platform"])
+    .then(({ model, platform }) => {
+      if (model) deviceLabel = `${model}${platform ? ` · ${platform}` : ""}`;
+      else if (platform && deviceLabel === "未知设备") deviceLabel = `${platform} 设备`;
+      refreshRuntimeDetails();
+    })
+    .catch(() => {});
+}
+
+function localDateTime() {
+  return new Intl.DateTimeFormat("zh-CN", {
+    dateStyle: "medium",
+    timeStyle: "medium",
+  }).format(new Date());
+}
+
+function runtimeDetails() {
+  return [
+    `设备：${escapeText(deviceLabel)}`,
+    `公网 IP：${escapeText(ipLabel())}`,
+    `本地时间：${escapeText(runtimeTime)}`,
+  ].join("\n");
+}
+
+function refreshRuntimeDetails() {
+  if (!runtimeMessage) return;
+  runtimeMessage.text = runtimeDetails();
+  if (current === "stranger" && phoneApp.dataset.screen === "chat") renderChat();
+}
+
+function publishRuntimeDetails() {
+  runtimeTime = localDateTime();
+  addMessage("stranger", runtimeDetails());
+  runtimeMessage = messages.stranger.at(-1);
+}
+
 const messages = {
   alan: [
     { text: "你在吗？", time: "刚刚" },
@@ -300,19 +359,20 @@ function renderChat() {
 }
 
 function selectChoice(choiceId) {
-  const thread = messages[current] || [];
+  const threadId = current;
+  const thread = messages[threadId] || [];
   const prompt = [...thread].reverse().find((message) =>
     message.choices?.some((choice) => choice.id === choiceId),
   );
   const choice = prompt?.choices?.find((item) => item.id === choiceId);
   if (!choice || choice.used) return;
   choice.used = true;
-  addMessage(current, escapeText(choice.reply), true);
+  addMessage(threadId, escapeText(choice.reply), true);
   if (choice.id === "knock") {
     setCorruption(Math.max(corruption, 1));
     soundscape.knock({ count: 3, intensity: 0.62, pan: -0.28 });
   }
-  later(() => addMessage(current, choice.response), 850);
+  later(() => addMessage(threadId, choice.response), 850);
 }
 function selectChat(id) {
   contacts.find((contact) => contact.id === id).badge = "";
@@ -355,16 +415,16 @@ function toggleSound() {
   muted = !muted;
   soundscape.setMuted(muted);
   $("#sound-state").textContent = muted ? "关闭" : "开启";
-  const button = $("#vr-sound");
-  if (button) button.innerHTML = icon(muted ? "mute" : "sound");
 }
 function modal(html, cls = "") {
+  phoneApp.inert = cls === "room-photo-modal";
   $("#modal-root").innerHTML =
     `<div class="modal-backdrop"><button class="overlay-pause" aria-label="暂停体验" title="暂停体验">Ⅱ</button><section class="modal ${cls}" role="dialog" aria-modal="true">${html}</section></div>`;
   $("#close-modal")?.addEventListener("click", closeModal);
   $(".overlay-pause").onclick = pause;
 }
 function closeModal() {
+  phoneApp.inert = false;
   $("#modal-root").innerHTML = "";
 }
 function openCommunityScreen() {
@@ -421,6 +481,7 @@ function acceptFriend() {
   renderChat();
   later(() => addMessage("stranger", "你终于加我好友了。"), 800);
   later(() => addMessage("stranger", "我想和你玩个游戏。"), 1700);
+  later(publishRuntimeDetails, 2400);
   later(
     () => addMessage("alan", "你通过了？快删掉它。不要打开它发的任何东西。"),
     2000,
@@ -429,7 +490,7 @@ function acceptFriend() {
     () =>
       addMessage(
         "stranger",
-        "我想和你玩个游戏。陪她玩一会儿，赢了，就让你走。",
+        "时间对上了。404 的电话刚响过一遍。你陪她玩到灯灭，我就挂电话。",
         false,
         false,
         false,
@@ -438,7 +499,7 @@ function acceptFriend() {
             id: "who",
             label: "她是谁？",
             reply: "她是谁？",
-            response: "住在 404 的孩子。她只在电话里长大。",
+            response: "林晚。2008 年那天她还在等人回家。手里一直攥着找老鼠的计分纸。",
           },
           {
             id: "leave",
@@ -465,7 +526,7 @@ function acceptFriend() {
 function openGame() {
   if (phase !== "accepted") return;
   modal(
-    `<div class="mini-app-header"><span>槐安里儿童乐园</span><button id="close-modal" aria-label="关闭小程序">${icon("close")}</button></div><div class="game-intro"><h2>捉迷藏</h2><div class="game-demo" aria-hidden="true">🐀</div><button class="green-btn" id="start-game">开始</button></div>`,
+    `<div class="mini-app-header"><span>槐安里儿童乐园</span><button id="close-modal" aria-label="关闭小程序">${icon("close")}</button></div><div class="game-intro"><h2>捉迷藏</h2><img class="game-demo" src="${publicBase}ai/mole-1.webp" alt=""><p>点老鼠，别碰白衣人。</p><button class="green-btn" id="start-game">开始</button></div>`,
     "game-modal",
   );
   $("#start-game").onclick = startGame;
@@ -475,6 +536,9 @@ function startGame() {
   round = 1;
   score = 0;
   misses = 0;
+  gameClock = 18;
+  gameFalseTaps = 0;
+  gameSpawnCount = 0;
   gameActive = true;
   let remaining = 18;
   modal(
@@ -485,21 +549,30 @@ function startGame() {
     .querySelectorAll(".hole")
     .forEach((h) => (h.onclick = () => hitHole(h)));
   applyGameMedia(1);
+  const panel = $(".game-modal");
+  panel.dataset.round = "1";
+  panel.dataset.pressure = "0";
+  panel.dataset.spawn = "0";
   gameTimer = setInterval(() => {
     if (!gameActive || paused) return;
     remaining--;
+    gameClock = remaining;
     $("#countdown").textContent = `00:${String(remaining).padStart(2, "0")}`;
     $("#roundbar").style.width = `${(remaining / 18) * 100}%`;
+    updateGamePressure();
+    panel.classList.toggle("countdown", remaining <= 6);
     if (remaining <= 0) {
       round++;
       if (round < 4) soundscape.setScene(`game-${round}`);
       remaining = 18;
+      gameClock = 18;
       setCorruption(Math.min(4, round));
       $("#round").textContent = ["", "第一轮", "第二轮", "第三轮", "她的回合"][
         Math.min(round, 4)
       ];
       $(".game-modal").dataset.round = round;
       applyGameMedia(Math.min(round, 3));
+      updateGamePressure();
       if (round >= 4) loseGame("你数完了。现在，轮到她找你。");
     }
   }, 1000);
@@ -512,24 +585,51 @@ function spawnMole() {
     .forEach((h) => h.classList.remove("up", "ghost", "hit"));
   activeHole = Math.floor(Math.random() * 9);
   const el = $(`[data-hole="${activeHole}"]`);
-  const isGhost =
-    Math.random() < (round === 1 ? 0.08 : round === 2 ? 0.25 : 0.45);
+  gameSpawnCount++;
+  const panel = $(".game-modal");
+  panel.dataset.spawn = String(gameSpawnCount);
+  const progress = Math.max(0, Math.min(1, (18 - gameClock) / 18));
+  const isGhost = gameSpawnCount > 1 &&
+    Math.random() <
+    (round === 1 ? 0.08 : round === 2 ? 0.25 : 0.45) + progress * 0.1;
   el.classList.add("up");
   el.classList.toggle("ghost", isGhost);
+  const baseDuration = [0, 1660, 920, 500][Math.min(round, 3)];
+  const ramp = progress * (round === 1 ? 380 : round === 2 ? 260 : 155);
   const duration = Math.max(
-    230,
-    [0, 1800, 1100, 570][Math.min(round, 3)] - Math.min(score * 7, 150),
+    round === 1 ? 680 : round === 2 ? 390 : 260,
+    baseDuration - ramp - Math.min(score * 14, 220),
   );
+  el.style.setProperty("--mole-visible", `${duration}ms`);
+  updateGamePressure();
   holeTimeout = later(() => {
     if (!gameActive) return;
-    if (!isGhost) loseLife();
+    if (!isGhost) loseLife("你没来得及。它已经记住你了。");
+    if (!gameActive) return;
     el.classList.remove("up");
     activeHole = -1;
-    holeTimeout = later(spawnMole, Math.max(120, 450 - round * 95));
+    holeTimeout = later(
+      spawnMole,
+      Math.max(75, [0, 420, 245, 105][Math.min(round, 3)] - progress * 80),
+    );
   }, duration);
 }
 function hitHole(el) {
-  if (!gameActive || paused || !el.classList.contains("up")) return;
+  if (!gameActive || paused) return;
+  if (!el.classList.contains("up")) {
+    gameFalseTaps++;
+    const panel = $(".game-modal");
+    panel.classList.remove("false-tap");
+    void panel.offsetWidth;
+    panel.classList.add("false-tap");
+    updateGamePressure({ force: true });
+    tone(72, 0.12, 0.045, "sawtooth");
+    if (gameFalseTaps >= 2) {
+      gameFalseTaps = 0;
+      loseLife("你敲错了。她就在你手边。");
+    }
+    return;
+  }
   cancelLater(holeTimeout);
   el.classList.remove("up");
   el.classList.add("hit");
@@ -537,26 +637,44 @@ function hitHole(el) {
   if (el.classList.contains("ghost")) {
     tone(85, 0.4, 0.15, "sawtooth");
     setCorruption(Math.min(4, corruption + 1));
-    loseLife();
+    loseLife("你碰到她了。屏幕另一边也有人碰到了你。");
   } else {
     score++;
     $("#score").textContent = String(score).padStart(2, "0");
     tone(250 + score * 12, 0.08, 0.08, "triangle");
+    gameFalseTaps = 0;
+    updateGamePressure();
   }
   if (gameActive)
-    holeTimeout = later(spawnMole, Math.max(90, 380 - round * 80));
+    holeTimeout = later(
+      spawnMole,
+      Math.max(70, [0, 350, 205, 90][Math.min(round, 3)] - score * 3),
+    );
 }
-function loseLife() {
+function updateGamePressure({ force = false } = {}) {
+  const panel = $(".game-modal");
+  if (!panel || !gameActive) return;
+  const progress = Math.max(0, Math.min(1, (18 - gameClock) / 18));
+  const pressure = Math.min(
+    4,
+    Math.floor((round - 1) * 1.18 + progress * 1.55 + (force ? 0.9 : 0)),
+  );
+  panel.dataset.pressure = String(Math.max(pressure, Number(panel.dataset.pressure || 0)));
+}
+function loseLife(reason = "你没来得及。她记住你了。") {
   if (!gameActive) return;
   misses++;
   $("#lives").textContent = Array.from({ length: 3 }, (_, i) =>
     i < misses ? "○" : "●",
   ).join(" ");
-  $(".game-modal").classList.remove("shake");
-  void $(".game-modal").offsetWidth;
-  $(".game-modal").classList.add("shake");
+  const panel = $(".game-modal");
+  panel.classList.remove("shake", "impact");
+  void panel.offsetWidth;
+  panel.classList.add("shake", "impact");
+  updateGamePressure({ force: true });
+  later(() => panel.classList.remove("impact"), 280);
   tone(110, 0.2, 0.08, "square");
-  if (misses >= 3) loseGame("你输了。她记住你了。");
+  if (misses >= 3) loseGame(reason);
 }
 function loseGame(reason) {
   gameActive = false;
@@ -611,25 +729,18 @@ function showCall() {
 function answerCall() {
   clearInterval(ringTimer);
   changePhase("room");
-  closeModal();
   setCorruption(4);
-  modal(
-    `<div class="vr-header"><span><i class="live-dot"></i> <time id="call-duration">00:00</time></span><span>槐安里 404</span><button id="vr-sound" aria-label="切换声音">${icon(muted ? "mute" : "sound")}</button></div><div id="vr-canvas"></div><div class="vr-grain"></div><div class="vr-vignette"></div><div class="vr-caption" id="vr-caption"></div><div class="vr-hud"><div class="vr-help"><button id="end-call" aria-label="挂断通话">${icon("phone")}</button></div></div><button class="vr-fullscreen" id="vr-fullscreen" aria-label="切换全屏">${icon("full")}</button>`,
-    "vr-modal",
-  );
-  $("#vr-sound").onclick = toggleSound;
-  $("#end-call").onclick = () => {
-    cancelLater(roomKnock);
-    disposeRoom();
-    closeModal();
-    changePhase("call");
-    later(showCall, 2200);
-  };
-  $("#vr-fullscreen").onclick = () => {
-    if (!document.fullscreenElement)
-      phone.requestFullscreen?.()?.catch(() => {});
-    else document.exitFullscreen?.()?.catch(() => {});
-  };
+  modal(roomPhotoMarkup(asset("roomPhoto", `${publicBase}ai/room-view.webp`)), "room-photo-modal");
+  $(".overlay-pause").hidden = true;
+  $(".room-photo-modal").setAttribute("aria-label", "404 室");
+  bindRoomPhoto($(".room-photo-frame"), {
+    onInspect(id) {
+      if (id === "telephone") tone(329, 0.42, 0.05);
+      if (id === "door") soundscape.knock({ count: 2, intensity: 0.67, pan: 0.26 });
+    },
+    onScare: scare,
+    onFinish: finish,
+  });
   function knockInRoom() {
     roomKnock = later(
       () => {
@@ -646,44 +757,21 @@ function answerCall() {
   }
   roomKnock = undefined;
   knockInRoom();
-  enterRoom($("#vr-canvas"), {
-    onClue: (_, text) => {
-      $("#vr-caption").textContent = text;
-      tone(320, 0.4, 0.05);
-    },
-    onScare: scare,
-    onDoor: doorPuzzle,
-  });
 }
-function scare() {
+function scare(onDismiss) {
   const el = $("#jumpscare");
-  el.classList.add("visible");
-  tone(47, 1, 0.27, "sawtooth");
-  tone(1760, 0.55, 0.1, "square");
-  later(() => el.classList.remove("visible"), 800);
-}
-function doorPuzzle(found) {
-  if (found < 3) {
-    soundscape.knock({ count: 2, intensity: 0.67, pan: 0.26 });
-    toast("先把房间里的三个标记看完");
-    return;
-  }
-  const panel = document.createElement("div");
-  panel.className = "door-puzzle";
-  panel.innerHTML = `<button class="puzzle-close" aria-label="关闭">×</button><span class="paper-label">房间调查记录</span><h2>门后没有密码锁</h2><p class="door-report">你已经看过日历、合照和电话。门牌上的「404」像是后来钉上去的，门缝里只有一阵很轻的风。</p><button class="green-btn" id="leave-room">结束调查</button><span class="puzzle-error" role="status">镜头还在晃动。你可以继续拖动查看房间。</span>`;
-  $(".vr-modal").append(panel);
-  panel.querySelector(".puzzle-close").onclick = () => panel.remove();
-  panel.querySelector("#leave-room").onclick = () => {
-    panel.remove();
-    finish();
-  };
+  el.hidden = false;
+  tone(47, 0.85, 0.22, "sawtooth");
+  tone(1760, 0.4, 0.08, "square");
+  later(() => {
+    el.hidden = true;
+    onDismiss?.();
+  }, 850);
 }
 function finish() {
   corruption = 0;
   cancelLater(roomKnock);
   changePhase("ended");
-  disposeRoom();
-  if (document.fullscreenElement) document.exitFullscreen?.();
   setCorruption(1);
   modal(
     `<div class="ending"><div class="end-seal">归</div><span class="paper-label">04:17 / 信号已恢复</span><h2>这一次，<br>她等到了。</h2><p>门开的那一刻，楼道里的灯终于亮了。<br>电话那头传来一声很轻的「谢谢」。</p><div class="end-letter">2008 年那晚，林晚一直在等妈妈回家。<br>这么多年过去了，她终于不再是 404 室<br>唯一一个没有被清点的住户。</div><span class="end-credit">《槐安里 404》 · 结局：归家</span><button class="green-btn" id="back-ending">查看最后一条消息</button><button class="decline-btn" id="again-ending">重新经历这个夜晚</button></div>`,
@@ -724,13 +812,19 @@ function send() {
     const reply =
       id === "alan"
         ? phase === "initial"
-          ? "我有一种说不上来的感觉。你那边还好吗？"
+          ? /谁|哪|404|头像|好友/.test(text)
+            ? "就是那个写着 404 的号。我点开她的资料，看到备注里有你家门牌。"
+            : "别发语音。刚才你那条语音下面，还有另一个人在喘气。"
           : phase === "ended"
             ? "别回头。去睡吧。"
-            : "我刚刚又听到有人在敲门。"
+            : "刚才进电梯的人按了四楼。我们这栋楼没有四楼。"
         : id === "stranger"
           ? phase === "accepted"
-            ? "打开那个小程序。她等你很久了。"
+            ? /设备|型号|机型|时间|公网|地址|\bip\b/i.test(text)
+              ? "旧登记册里只有门牌。刚刚电话响过，你那一栏才亮起来。"
+              : /不玩|走|删|拉黑/.test(text)
+                ? "我之前也把她删过。第二天，她在通话记录里。"
+                : "小时候谁找得最多，谁就先走。她把这一条记得很清楚。"
             : "我知道你在。接电话。"
           : id === "mom"
             ? "妈在。早点睡，别玩手机了。"
@@ -776,7 +870,6 @@ function reset() {
   cancelLater(holeTimeout);
   clearInterval(ringTimer);
   soundscape.dispose();
-  disposeRoom();
   location.reload();
 }
 $("#sound").onclick = toggleSound;
@@ -825,7 +918,7 @@ $("#voice").onclick = () => {
 $("#details").onclick = () => {
   const info =
     current === "stranger"
-      ? "账号 · huai_an_2008<br>来源 · 附近的人"
+      ? `账号 · huai_an_2008<br>来源 · 附近的人<br>设备 · ${escapeText(deviceLabel)}<br>公网 IP · ${escapeText(ipLabel())}<br>本地时间 · ${escapeText(localDateTime())}`
       : "已添加至联系人";
   modal(
     `<button class="modal-close" id="close-modal" aria-label="关闭">${icon("close")}</button><h2>聊天详情</h2><div class="details-identity">${av(current)}<div><strong>${titleMap[current]}</strong><p>${info}</p></div></div><div class="setting-group"><button id="detail-saved"><span>${icon("bookmark")}收藏</span>${icon("arrow")}</button></div>`,
@@ -846,13 +939,11 @@ function pause() {
     p.innerHTML = `<h2>已暂停</h2><button class="green-btn" id="resume">继续</button>`;
     phone.append(p);
     $("#resume").onclick = pause;
-    document.dispatchEvent(new CustomEvent("game-pause", { detail: true }));
   } else {
     paused = false;
     document.body.classList.remove("paused");
     $("#pause-screen")?.remove();
     soundscape.setPaused(false);
-    document.dispatchEvent(new CustomEvent("game-pause", { detail: false }));
   }
 }
 $("#pause").onclick = pause;
@@ -874,28 +965,25 @@ function clock() {
 }
 clock();
 setInterval(clock, 1000);
-function updateIp(address) {
-  $("#ip").textContent = address;
+function ipLabel() {
+  return publicIp || (ipLookupFinished ? "无法获取" : "正在获取");
 }
 async function getIp() {
   try {
     const response = await fetch("https://api.ipify.org?format=json", {
       signal: AbortSignal.timeout(4500),
+      cache: "no-store",
+      referrerPolicy: "no-referrer",
     });
-    if (!response.ok) throw Error("offline");
-    const data = await response.json();
-    updateIp(data.ip);
+    if (!response.ok) return;
+    const { ip } = await response.json();
+    if (typeof ip === "string") publicIp = ip.trim();
   } catch {
-    try {
-      const response = await fetch("/api/ip", {
-        signal: AbortSignal.timeout(2000),
-      });
-      if (!response.ok) throw Error("offline");
-      const data = await response.json();
-      updateIp(data.ip || "无法获取");
-    } catch {
-      updateIp("无法获取");
-    }
+    // The lookup can be blocked or unavailable on the player's network.
+  } finally {
+    ipLookupFinished = true;
+    $("#ip").textContent = ipLabel();
+    refreshRuntimeDetails();
   }
 }
 getIp();

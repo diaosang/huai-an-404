@@ -1,67 +1,115 @@
-"""Import generated images. Never calls an API. Usage: python tools/prepare_assets.py"""
-from pathlib import Path
+"""Prepare generated photographs and sprite sheets for the static site."""
+import argparse
 from collections import deque
 import json
-from PIL import Image
+from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / 'public' / 'ai'
-required = ['portraits.png', 'room-panorama.png', 'jumpscare.png', 'game-cartoon.png',
-            'game-transitional.png', 'game-realistic.png', 'family.png', 'calendar.png', 'telephone.png']
-missing = [name for name in required if not (SOURCE / name).is_file()]
-if missing:
-    raise SystemExit('Missing generated images: ' + ', '.join(missing))
+from PIL import Image, ImageDraw
 
-def save(image, name):
-    image.save(SOURCE / name, 'WEBP', quality=91, method=6)
-    return '/ai/' + name
+OUTPUT = Path(__file__).resolve().parents[1] / "public" / "ai"
+PORTRAIT_KEYS = ("alan", "stranger", "chen", "mom", "self", "article")
+SCENES = (("room-view", "roomPhoto"), ("jumpscare", "jumpscare"))
+GAME_SHEETS = ("game-cartoon", "game-transitional", "game-realistic")
+SPRITE_KEYS = ("mole", "ghost", "hole", "ground")
 
-def remove_black_edges(image):
-    """Only remove near-black pixels connected to edges, preserving eyes/fur."""
-    image = image.convert('RGBA')
-    pix = image.load()
-    w, h = image.size
-    queue = deque([(x, 0) for x in range(w)] + [(x, h-1) for x in range(w)] +
-                  [(0, y) for y in range(h)] + [(w-1, y) for y in range(h)])
-    seen = set()
-    while queue:
-        x, y = queue.popleft()
-        if (x, y) in seen or not (0 <= x < w and 0 <= y < h):
+
+def save(image, filename, size, quality):
+    image.thumbnail(size, Image.Resampling.LANCZOS)
+    image.save(OUTPUT / filename, "WEBP", quality=quality, method=6)
+    return "/ai/" + filename
+
+
+def cell(sheet, index, columns, rows):
+    x, y = index % columns, index // columns
+    width, height = sheet.size
+    return sheet.crop((
+        x * width // columns, y * height // rows,
+        (x + 1) * width // columns, (y + 1) * height // rows,
+    ))
+
+
+def cutout(image, kind):
+    """Remove the connected studio background while retaining dark subject detail."""
+    image = image.convert("RGBA")
+    pixels = image.load()
+    width, height = image.size
+    start_edges = [(x, 0) for x in range(width)]
+    if kind != "hole":
+        start_edges += [(0, y) for y in range(height)]
+        start_edges += [(width - 1, y) for y in range(height)]
+        start_edges += [(x, height - 1) for x in range(width)]
+    pending = deque(start_edges)
+    visited = bytearray(width * height)
+    while pending:
+        x, y = pending.popleft()
+        if not (0 <= x < width and 0 <= y < height):
             continue
-        seen.add((x, y))
-        r, g, b, a = pix[x, y]
-        if max(r, g, b) <= 38:
-            pix[x, y] = (r, g, b, 0)
-            queue.extend(((x-1, y), (x+1, y), (x, y-1), (x, y+1)))
+        index = y * width + x
+        if visited[index]:
+            continue
+        visited[index] = 1
+        red, green, blue, _ = pixels[x, y]
+        if max(red, green, blue) < 16:
+            pixels[x, y] = (0, 0, 0, 0)
+            pending.extend(((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)))
+
+    bounds = image.getbbox()
+    if bounds:
+        image = image.crop(bounds)
+    if kind == "hole" and image.width < width - 20:
+        return image
+    if kind != "hole":
+        return image
+
+    # The photographic sheets frame the mound tightly at the sides.
+    make_rounded_rim = Image.new("L", image.size, 0)
+    ImageDraw.Draw(make_rounded_rim).ellipse(
+        (-image.width * 0.03, 0, image.width * 1.03, image.height * 1.17),
+        fill=255,
+    )
+    alpha = image.getchannel("A")
+    alpha.paste(0, mask=make_rounded_rim.point(lambda value: 255 - value))
+    image.putalpha(alpha)
     return image
 
-assets = {}
-portraits = Image.open(SOURCE / 'portraits.png').convert('RGB')
-w, h = portraits.size
-for index, name in enumerate(['alan', 'stranger', 'chen', 'mom', 'self', 'article']):
-    x, y = index % 3, index // 3
-    cell = portraits.crop((x*w//3, y*h//2, (x+1)*w//3, (y+1)*h//2))
-    assets[name] = save(cell, name + '.webp')
-for source, name in [('room-panorama.png', 'panorama'), ('jumpscare.png', 'jumpscare'),
-                     ('family.png', 'family'), ('calendar.png', 'calendar'), ('telephone.png', 'telephone')]:
-    image = Image.open(SOURCE / source).convert('RGB')
-    assets[name] = save(image, name + '.webp')
-stages = []
-for index, source in enumerate(['game-cartoon.png', 'game-transitional.png', 'game-realistic.png'], 1):
-    image = Image.open(SOURCE / source).convert('RGB')
-    w, h = image.size
-    stage = {}
-    for kind, x, y in [('mole', 0, 0), ('ghost', 1, 0), ('hole', 0, 1), ('ground', 1, 1)]:
-        cell = image.crop((x*w//2, y*h//2, (x+1)*w//2, (y+1)*h//2))
-        if kind in ('mole', 'ghost', 'hole'):
-            cell = remove_black_edges(cell)
-        stage[kind] = save(cell, f'{kind}-{index}.webp')
-    stages.append(stage)
-(SOURCE / 'manifest.json').write_text(json.dumps({
-    'generated': True, 'generator': 'OpenAI gpt-image-2 CLI', 'assets': assets, 'stages': stages,
-    'panoramaHotspots': [
-        {'id':'calendar','u':.41,'v':.46}, {'id':'photo','u':.35,'v':.60},
-        {'id':'phone','u':.65,'v':.61}, {'id':'door','u':.50,'v':.52}
-    ]
-}, ensure_ascii=False, indent=2), encoding='utf-8')
-print('Imported 11 photographs and 12 progressive game textures. Review hotspot coordinates after generation.')
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source-dir", type=Path, default=OUTPUT)
+    source = parser.parse_args().source_dir
+    required = ("portraits", *(name for name, _ in SCENES), *GAME_SHEETS)
+    missing = [f"{name}.png" for name in required if not (source / f"{name}.png").is_file()]
+    if missing:
+        parser.error("Missing source images: " + ", ".join(missing))
+
+    assets = {}
+    with Image.open(source / "portraits.png") as sheet:
+        for index, key in enumerate(PORTRAIT_KEYS):
+            size = (512, 512) if key == "article" else (192, 192)
+            assets[key] = save(cell(sheet, index, 3, 2), key + ".webp", size, 86)
+    for name, key in SCENES:
+        with Image.open(source / f"{name}.png") as image:
+            assets[key] = save(image, name + ".webp", (960, 1440), 87)
+
+    stages = []
+    for stage_number, name in enumerate(GAME_SHEETS, 1):
+        stage = {}
+        with Image.open(source / f"{name}.png") as sheet:
+            for index, key in enumerate(SPRITE_KEYS):
+                region = cell(sheet, index, 2, 2)
+                size = (540, 540) if key == "ground" else (300, 300)
+                if key != "ground":
+                    region = cutout(region, key)
+                stage[key] = save(region, f"{key}-{stage_number}.webp", size, 87)
+        stages.append(stage)
+
+    manifest = {"generated": True, "generator": "OpenAI gpt-image-2", "assets": assets, "stages": stages}
+    (OUTPUT / "manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    print(f"Prepared {len(assets)} photos and {len(stages) * len(SPRITE_KEYS)} game textures.")
+
+
+if __name__ == "__main__":
+    main()

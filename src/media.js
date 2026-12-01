@@ -2,11 +2,6 @@ const publicBase = import.meta.env.BASE_URL;
 
 export const media = { generated: false, assets: {}, stages: [], status: "" };
 
-document.documentElement.style.setProperty(
-  "--fallback-ghost",
-  `url("${publicBase}ai/ghost-woman-fallback.jpg")`,
-);
-
 function resolveMediaUrl(value) {
   if (!value || /^(data:|blob:|https?:)/i.test(value)) return value;
   if (value.startsWith(publicBase)) return value;
@@ -37,16 +32,6 @@ export async function loadMedia() {
     );
     document.body.dataset.assetMode = media.generated ? "ai" : "fallback";
     document.body.dataset.assetStatus = media.status || "";
-    if (!media.generated) {
-      document.documentElement.style.setProperty(
-        "--article-photo",
-        `url("${publicBase}avatars/chen.jpg")`,
-      );
-      document.documentElement.style.setProperty(
-        "--scare-photo",
-        `url("${publicBase}ai/ghost-woman-fallback.jpg")`,
-      );
-    }
     if (!media.generated) return;
     const urls = [
       ...Object.values(media.assets),
@@ -63,9 +48,6 @@ export async function loadMedia() {
       ),
     );
     document.body.classList.add("ai-assets-ready");
-    const root = document.documentElement.style;
-    root.setProperty("--article-photo", `url("${asset("article")}")`);
-    root.setProperty("--scare-photo", `url("${asset("jumpscare")}")`);
     document.querySelectorAll("[data-avatar]").forEach((img) => {
       img.src = asset(img.dataset.avatar, img.src);
     });

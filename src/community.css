@@ -96,49 +96,11 @@
 }
 
 .community-feature-art {
-  position: relative;
-  min-height: 108px;
-  display: flex;
-  align-items: center;
-  padding: 20px 21px;
-  overflow: hidden;
-  background: linear-gradient(125deg, #cfebe6, #dcefeb 60%, #a7d1d2);
-  color: #1b5756;
-  font-size: 24px;
-  font-weight: 720;
-  letter-spacing: 1px;
-}
-
-.community-feature-art::before,
-.community-feature-art::after {
-  content: "";
-  position: absolute;
-  width: 190px;
-  height: 190px;
-  top: -46px;
-  right: -45px;
-  border: 1px solid #649d9f65;
-  border-radius: 50%;
-}
-
-.community-feature-art::after {
-  width: 223px;
-  height: 223px;
-  top: -63px;
-  right: -62px;
-  border-color: #649d9f40;
-}
-
-.community-feature-drop {
-  position: absolute;
-  width: 49px;
-  height: 49px;
-  right: 31px;
-  top: 28px;
-  border: 1px solid #50919099;
-  border-radius: 67% 4% 67% 67%;
-  background: linear-gradient(117deg, #f5ffffa0, #8ebfc1a0);
-  transform: rotate(-45deg);
+  display: block;
+  width: 100%;
+  height: 128px;
+  object-fit: cover;
+  object-position: center 36%;
 }
 
 .community-feature-copy {

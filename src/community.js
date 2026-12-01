@@ -1,3 +1,5 @@
+import { asset } from "./media.js";
+
 export const COMMUNITY_NAME = "槐安里便民服务";
 export const ARCHIVE_ARTICLE_ID = "archive-0417";
 
@@ -138,7 +140,7 @@ export function renderCommunity(
       <div class="community-feed-time"><time datetime="${latest.date}T${latest.time}">${shortDate(latest)} ${latest.time}</time></div>
       <section class="community-notices" aria-label="最新通知">
         <button type="button" class="community-feature" data-community-article="${latest.id}">
-          <span class="community-feature-art"><span class="community-feature-drop" aria-hidden="true"></span><span>供水检修</span></span>
+          <img class="community-feature-art" src="${asset("article", `${import.meta.env.BASE_URL}ai/article.webp`)}" alt="槐安里住宅楼外景">
           <span class="community-feature-copy"><strong>${latest.title}</strong><span>${latest.summary}</span></span>
         </button>
         ${routineArticles
