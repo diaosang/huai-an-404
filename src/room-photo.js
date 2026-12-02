@@ -6,17 +6,19 @@ const scareDuration = 1050;
 const rearAngle = 0.83 * Math.PI;
 const door = { left: 0.444, right: 0.555, top: 0.335, bottom: 0.745 };
 const stainLevels = [0, 2800, 7300, 13800, 21800];
+const tearIntervals = [0, 0, 4200, 3000, 2100];
 const movementKeys = {
   ArrowLeft: [-1, 0], a: [-1, 0], ArrowRight: [1, 0], d: [1, 0],
   ArrowUp: [0, 1], w: [0, 1], ArrowDown: [0, -1], s: [0, -1],
 };
 
-export function roomPhotoMarkup(url, bloodUrl = "") {
+export function roomPhotoMarkup(url, bloodUrl = "", crowdUrl = "") {
   return `<div class="room-photo-frame" tabindex="0" role="group" aria-label="404 室，可拖动或使用方向键环顾房间">
     <canvas aria-hidden="true"></canvas>
     <button type="button" class="room-door-access" aria-label="查看红门" hidden></button>
     <img class="room-panorama-source" src="${url}" alt="" hidden>
     ${bloodUrl ? `<img class="room-stains-source" src="${bloodUrl}" alt="" hidden>` : ""}
+    ${crowdUrl ? `<img class="room-crowd-source" src="${crowdUrl}" alt="" hidden>` : ""}
   </div>`;
 }
 
@@ -26,12 +28,14 @@ export function bindRoomPhoto(
 ) {
   const panorama = frame.querySelector(".room-panorama-source");
   const blood = frame.querySelector(".room-stains-source");
+  const crowd = frame.querySelector(".room-crowd-source");
   const accessibleDoor = frame.querySelector(".room-door-access");
   const layer = document.createElement("canvas");
   const paint = layer.getContext("2d");
   const view = createPanoramaView(frame.querySelector("canvas"));
   const events = new AbortController();
   const listen = { signal: events.signal };
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const camera = { yaw: 0, pitch: 0, aspect: 1, vertical: 1 };
   let pointer;
   let previousTime;
@@ -40,6 +44,8 @@ export function bindRoomPhoto(
   let animation;
   let visibleBlood = -1;
   let bloodReady = false;
+  let crowdReady = false;
+  let previousTear = 0;
   let ready = false;
   let needsDraw = true;
 
@@ -91,7 +97,6 @@ export function bindRoomPhoto(
   }
 
   panorama.addEventListener("load", load, listen);
-  blood?.addEventListener("load", () => { visibleBlood = -1; }, listen);
   load();
 
   frame.addEventListener("pointerdown", (event) => {
@@ -145,7 +150,8 @@ export function bindRoomPhoto(
     previousTime = now;
     if (!ready) return;
 
-    if (!document.hidden && !isPaused()) {
+    const running = !document.hidden && !isPaused();
+    if (running) {
       state.bloodTime += elapsed;
       if (scareTime > 0) scareTime = Math.max(0, scareTime - elapsed);
       else {
@@ -157,10 +163,12 @@ export function bindRoomPhoto(
     const progress = state.bloodTime + state.seenScares.size * 3300;
     const bloodLevel = stainLevels.findLastIndex((time) => progress >= time);
     const hasStains = Boolean(blood?.naturalWidth);
-    if (bloodLevel !== visibleBlood || bloodReady !== hasStains) {
+    const hasCrowd = Boolean(crowd?.naturalWidth);
+    if (bloodLevel !== visibleBlood || bloodReady !== hasStains || crowdReady !== hasCrowd) {
       visibleBlood = bloodLevel;
       bloodReady = hasStains;
-      paintRoom(paint, panorama, hasStains ? blood : null, bloodLevel);
+      crowdReady = hasCrowd;
+      paintRoom(paint, panorama, hasStains ? blood : null, hasCrowd ? crowd : null, bloodLevel);
       frame.dataset.bloodLevel = String(bloodLevel);
       view.setTexture(layer);
       needsDraw = true;
@@ -173,10 +181,15 @@ export function bindRoomPhoto(
     camera.aspect = aspect;
     camera.vertical = Math.min(1.36, 0.8 / aspect);
     const resized = view.resize(width, height);
-    if (needsDraw || resized) {
-      view.draw(camera);
+    const interval = tearIntervals[bloodLevel];
+    const tear = interval && running && !reducedMotion.matches && progress % interval < 190
+      ? (Math.floor(progress / interval) % 2 ? 1 : -1) * (0.025 + bloodLevel * 0.013)
+      : 0;
+    if (needsDraw || resized || tear !== previousTear) {
+      view.draw(camera, tear);
       accessibleDoor.hidden = !pointsToDoor(roomPoint(0, 0));
       needsDraw = false;
+      previousTear = tear;
     }
   }
   animation = requestAnimationFrame(drawRoom);
@@ -198,7 +211,7 @@ const stainSpots = [
   { u: 0.003, v: 0.55, size: 0.12, rotation: -0.27, after: 4 },
 ];
 
-function paintRoom(paint, panorama, blood, level) {
+function paintRoom(paint, panorama, blood, crowd, level) {
   const { width, height } = paint.canvas;
   paint.clearRect(0, 0, width, height);
   paint.drawImage(panorama, 0, 0, width, height);
@@ -219,7 +232,51 @@ function paintRoom(paint, panorama, blood, level) {
       if (stain.u < stain.size) addStain(stain.u + 1);
     }
   }
+  if (crowd) paintCrowd(paint, crowd, level);
   paintDoorWords(paint, level);
+}
+
+const crowdSpots = [
+  { u: 0.030, feet: 0.71, width: 0.123, after: 1, flip: true },
+  { u: 0.22, feet: 0.74, width: 0.128, after: 2 },
+  { u: 0.79, feet: 0.75, width: 0.148, after: 2, flip: true },
+  { u: 0.93, feet: 0.76, width: 0.124, after: 3 },
+  { u: 0.36, feet: 0.77, width: 0.154, after: 3, flip: true },
+  { u: 0.634, feet: 0.79, width: 0.15, after: 3 },
+  { u: 0.115, feet: 0.87, width: 0.185, after: 4 },
+  { u: 0.34, feet: 0.91, width: 0.197, after: 4 },
+  { u: 0.665, feet: 0.92, width: 0.216, after: 4, flip: true },
+  { u: 0.887, feet: 0.89, width: 0.181, after: 4, flip: true },
+  { u: 0.386, feet: 0.91, width: 0.093, after: 4, crop: [0.0, 0.2, 0.35, 0.80] },
+  { u: 0.611, feet: 0.91, width: 0.092, after: 4, flip: true, crop: [0.64, 0.2, 0.36, 0.80] },
+];
+
+function paintCrowd(paint, crowd, level) {
+  const { width, height } = paint.canvas;
+  for (const figure of crowdSpots) {
+    if (level < figure.after) continue;
+    const [cropX, cropY, cropWidth, cropHeight] = figure.crop ?? [0, 0, 1, 1];
+    const sourceWidth = crowd.naturalWidth * cropWidth;
+    const sourceHeight = crowd.naturalHeight * cropHeight;
+    const targetWidth = width * figure.width;
+    const targetHeight = targetWidth * sourceHeight / sourceWidth;
+    const x = width * figure.u - targetWidth / 2;
+    const y = height * figure.feet - targetHeight;
+    const drawGroup = (left) => {
+      paint.save();
+      paint.globalAlpha = figure.after === 4 ? 0.94 : [0, 0.38, 0.58, 0.74, 0.88][level];
+      paint.translate(left + (figure.flip ? targetWidth : 0), y);
+      paint.scale(figure.flip ? -1 : 1, 1);
+      paint.drawImage(
+        crowd, crowd.naturalWidth * cropX, crowd.naturalHeight * cropY, sourceWidth, sourceHeight,
+        0, 0, targetWidth, targetHeight,
+      );
+      paint.restore();
+    };
+    drawGroup(x);
+    if (x < 0) drawGroup(x + width);
+    if (x + targetWidth > width) drawGroup(x - width);
+  }
 }
 
 function paintDoorWords(paint, level) {
@@ -230,15 +287,17 @@ function paintDoorWords(paint, level) {
   paint.save();
   paint.font = `bold ${size}px "KaiTi", "STKaiti", "Kaiti SC", "SimSun", serif`;
   paint.textBaseline = "middle";
-  paint.shadowColor = "#2e0906";
-  paint.shadowBlur = size * 0.05;
-  paint.fillStyle = level > 1 ? "#8f221b" : "#7d221b";
+  paint.strokeStyle = "#3c0c0a";
+  paint.lineWidth = size * 0.065;
+  paint.lineJoin = "round";
+  paint.fillStyle = level > 1 ? "#c64438" : "#ad3930";
   for (const [row, line] of lettering.entries()) {
     for (const [index, character] of [...line].entries()) {
       const mark = row * 5 + index;
       paint.save();
       paint.translate(width * 0.462 + size * index * 0.98, height * (0.47 + row * 0.055) + size * tilts[mark]);
       paint.rotate(tilts[mark]);
+      paint.strokeText(character, 0, 0);
       paint.fillText(character, 0, 0);
       if (character !== "，") {
         const drip = size * (0.19 + level * 0.05 + Math.abs(tilts[mark]));

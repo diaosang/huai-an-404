@@ -70,10 +70,13 @@ uniform sampler2D uRoom;
 uniform vec2 uField;
 uniform vec2 uYaw;
 uniform vec2 uPitch;
+uniform float uTear;
 varying vec2 vCorner;
 
 void main() {
-  vec2 flatRay = vCorner * uField;
+  float band = step(-0.54, vCorner.y) * (1.0 - step(-0.39, vCorner.y));
+  band -= 0.44 * step(0.37, vCorner.y) * (1.0 - step(0.49, vCorner.y));
+  vec2 flatRay = (vCorner + vec2(uTear * band * 2.0, 0.0)) * uField;
   float up = flatRay.y * uPitch.y + uPitch.x;
   float forward = uPitch.y - flatRay.y * uPitch.x;
   float right = flatRay.x * uYaw.y + forward * uYaw.x;
@@ -124,6 +127,7 @@ function createPerspectiveView(canvas) {
   const field = gl.getUniformLocation(program, "uField");
   const yawRotation = gl.getUniformLocation(program, "uYaw");
   const pitchRotation = gl.getUniformLocation(program, "uPitch");
+  const tearOffset = gl.getUniformLocation(program, "uTear");
   const buffer = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
@@ -141,11 +145,12 @@ function createPerspectiveView(canvas) {
     setTexture(source) {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
     },
-    draw({ yaw, pitch, aspect, vertical }) {
+    draw({ yaw, pitch, aspect, vertical }, tear) {
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.uniform2f(field, vertical * aspect, vertical);
       gl.uniform2f(yawRotation, Math.sin(yaw), Math.cos(yaw));
       gl.uniform2f(pitchRotation, Math.sin(pitch), Math.cos(pitch));
+      gl.uniform1f(tearOffset, tear);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     },
     dispose() {
@@ -158,13 +163,15 @@ function createPerspectiveView(canvas) {
 
 function createStripView(canvas) {
   const context = canvas.getContext("2d", { alpha: false });
+  const buffer = document.createElement("canvas");
+  const copy = buffer.getContext("2d", { alpha: false });
   let source;
   return {
     perspective: false,
     setTexture(panorama) {
       source = panorama;
     },
-    draw(camera) {
+    draw(camera, tear) {
       const center = panoramaPoint(camera, 0, 0, false);
       const spanWidth = Math.atan(camera.vertical * camera.aspect) / pi;
       const spanHeight = 2 * Math.atan(camera.vertical) / pi;
@@ -188,7 +195,25 @@ function createStripView(canvas) {
       if (firstWidth < spanWidth) {
         drawPart(0, spanWidth - firstWidth, firstWidth / spanWidth, 1 - firstWidth / spanWidth);
       }
+      if (tear) {
+        const { width, height } = canvas;
+        buffer.width = width;
+        buffer.height = height;
+        copy.drawImage(canvas, 0, 0);
+        drawOffsetBand(context, buffer, 0.255, 0.06, -tear * 0.44);
+        drawOffsetBand(context, buffer, 0.695, 0.075, tear);
+      }
     },
     dispose() {},
   };
+}
+
+function drawOffsetBand(context, source, top, bandHeight, fraction) {
+  const y = Math.round(top * source.height);
+  const height = Math.round(bandHeight * source.height);
+  const width = source.width;
+  const offset = Math.round(fraction * width);
+  context.fillStyle = "#241412";
+  context.fillRect(0, y, width, height);
+  context.drawImage(source, 0, y, width, height, -offset, y, width, height);
 }

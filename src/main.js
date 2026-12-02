@@ -3,6 +3,7 @@ import "./phone.css";
 import "./phone-overlays.css";
 import "./community.css";
 import "./room-photo.css";
+import "./friend-requests.css";
 import { asset, loadMedia, applyGameMedia } from "./media.js";
 import { phoneMarkup } from "./phone.js";
 import {
@@ -14,6 +15,8 @@ import {
 } from "./community.js";
 import { createSoundscape } from "./soundscape.js";
 import { bindRoomPhoto, roomPhotoMarkup } from "./room-photo.js";
+import { alanAfterAccept, contactPreview, contactReply, initialDialogue } from "./dialogue.js";
+import { floodRequestsMarkup, maxFriendRequests } from "./friend-requests.js";
 
 const $ = (s) => document.querySelector(s);
 const publicBase = import.meta.env.BASE_URL;
@@ -80,8 +83,11 @@ let cleanUpRoom;
 let returnToRoom = false;
 let doorCode;
 let invitation = "";
+let invitationReady = false;
 let invitationPrompt;
 let gameCardSent = false;
+let friendRequestCount = 1;
+let floodStarted = false;
 function changePhase(next) {
   phase = next;
   soundscape.setScene(next === "game" ? "game-1" : next);
@@ -92,10 +98,10 @@ function knockAfter(delay, expectedPhase, details) {
   }, delay);
 }
 let corruption = 0;
-let publicIp = "";
-let ipLookupFinished = false;
-let runtimeMessage;
-let runtimeTime;
+let playerRegion = "";
+let networkLookup;
+const replyTurns = {};
+const pendingReplies = {};
 
 function detectDeviceLabel() {
   const ua = navigator.userAgent || "";
@@ -113,7 +119,7 @@ function detectDeviceLabel() {
   if (/Mac OS X|Macintosh/i.test(ua)) return "Mac 电脑";
   if (/Linux/i.test(ua)) return "Linux 电脑";
   if (uaData?.platform) return `${uaData.platform} 设备`;
-  return "未知设备";
+  return "";
 }
 
 let deviceLabel = detectDeviceLabel();
@@ -121,64 +127,24 @@ if (navigator.userAgentData?.getHighEntropyValues) {
   navigator.userAgentData
     .getHighEntropyValues(["model", "platform"])
     .then(({ model, platform }) => {
-      if (model) deviceLabel = `${model}${platform ? ` · ${platform}` : ""}`;
-      else if (platform && deviceLabel === "未知设备") deviceLabel = `${platform} 设备`;
-      refreshRuntimeDetails();
+      if (model?.trim()) deviceLabel = model.trim();
+      else if (platform && !deviceLabel) deviceLabel = `${platform} 设备`;
     })
     .catch(() => {});
 }
 
-function localDateTime() {
-  return new Intl.DateTimeFormat("zh-CN", {
-    dateStyle: "medium",
-    timeStyle: "medium",
-  }).format(new Date());
-}
-
-function runtimeDetails() {
-  return [
-    `设备：${escapeText(deviceLabel)}`,
-    `公网 IP：${escapeText(ipLabel())}`,
-    `本地时间：${escapeText(runtimeTime)}`,
-  ].join("\n");
-}
-
-function refreshRuntimeDetails() {
-  if (!runtimeMessage) return;
-  runtimeMessage.text = runtimeDetails();
-  if (current === "stranger" && phoneApp.dataset.screen === "chat") renderChat();
-}
-
-function publishRuntimeDetails() {
-  runtimeTime = localDateTime();
-  addMessage("stranger", runtimeDetails());
-  runtimeMessage = messages.stranger.at(-1);
+function localClock(withSeconds = false) {
+  const parts = {
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  };
+  if (withSeconds) parts.second = "2-digit";
+  return new Intl.DateTimeFormat("zh-CN", parts).format(new Date());
 }
 
 const messages = {
-  alan: [
-    { text: "你在吗？", time: "刚刚" },
-    { text: "刚才有人用你的头像加我。" },
-    { text: "名字也是你的名字。" },
-    { text: "听我说，今晚不管谁加你，<strong>都不要通过。</strong>" },
-    {
-      text: "你先别挂，告诉我你现在听见了什么。",
-      choices: [
-        {
-          id: "knock",
-          label: "有人在敲门",
-          reply: "我听见门外有人敲门。",
-          response: "别开门。槐安里 404 号，早就没有住户了。",
-        },
-        {
-          id: "quiet",
-          label: "什么也没有",
-          reply: "什么也没有，可能是我多心了。",
-          response: "那就把音量调小。她会先叫你的名字，再敲第三下。",
-        },
-      ],
-    },
-  ],
+  ...initialDialogue,
   stranger: [],
   official: [
     {
@@ -191,14 +157,12 @@ const messages = {
       notice: true,
     },
   ],
-  chen: [{ text: "明天老地方见？今晚先早点睡。" }],
-  mom: [{ text: "天气凉了，记得关窗。" }],
 };
 const contacts = [
   {
     id: "alan",
     name: "阿岚",
-    sub: "听我说，今晚不管谁加你，都不要通过。",
+    sub: contactPreview.alan,
     time: "刚刚",
     badge: "4",
   },
@@ -216,8 +180,8 @@ const contacts = [
     time: communityArticles[0].time,
     badge: "1",
   },
-  { id: "chen", name: "陈默", sub: "明天老地方见？", time: "昨天" },
-  { id: "mom", name: "妈妈", sub: "天气凉了，记得关窗。", time: "昨天" },
+  { id: "chen", name: "陈默", sub: contactPreview.chen, time: "昨天" },
+  { id: "mom", name: "妈妈", sub: contactPreview.mom, time: "昨天" },
 ];
 const titleMap = {
   alan: "阿岚",
@@ -316,6 +280,10 @@ function renderContacts(filter = $("#search").value.trim()) {
           `<button class="contact" data-contact="${contact.id}"><div class="avatar-wrap">${contactAvatar(contact.id)}</div><div class="contact-text"><strong>${contact.name}</strong><p>${contact.sub}</p></div><time>${contact.time}</time>${contact.badge ? `<span class="badge">${contact.badge}</span>` : ""}</button>`,
       )
       .join("") || '<div class="empty-state">没有找到联系人</div>';
+  const count = friendRequestCount > 99 ? "99+" : String(friendRequestCount);
+  const indicator = $("#request-indicator");
+  indicator.hidden = phase !== "initial" || !floodStarted;
+  indicator.textContent = count;
   document.querySelectorAll("[data-contact]").forEach((button) => {
     button.onclick = () => selectChat(button.dataset.contact);
   });
@@ -327,20 +295,23 @@ function renderChat() {
   $("#composer").hidden = isRequest;
   $("#details").hidden = isRequest;
   const body = $("#chat-body");
+  if (isRequest && phoneApp.dataset.requestScreen === "inbox") {
+    body.innerHTML = floodRequestsMarkup(friendRequestCount, av("stranger"), icon);
+    $("[data-flood-lin-wan]").onclick = () => {
+      phoneApp.dataset.requestScreen = "card";
+      renderChat();
+    };
+    body.scrollTop = 0;
+    return;
+  }
   if (isRequest) {
     body.innerHTML = `<div class="friend-request"><div class="friend-identity">${av("stranger", "stranger-avatar")}<div><h3>${girlName}</h3><p>账号 · ${girlAccount}</p></div></div><div class="verification"><small>验证消息</small><p>想认识一下</p></div><div class="request-location"><span>来源</span>附近的人</div><button class="green-btn" id="accept-friend">通过验证</button><button class="decline-btn" id="decline-friend">忽略</button></div>`;
     body.scrollTop = 0;
     $("#accept-friend").onclick = acceptFriend;
-    $("#decline-friend").onclick = () => {
-      openList(tab);
-      if (!corruption) {
-        setCorruption(1);
-        addMessage("alan", "你没通过吧？它还在门外。");
-      }
-    };
+    $("#decline-friend").onclick = ignoreFriendRequest;
     return;
   }
-  body.innerHTML = `<div class="timestamp">${new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}</div>${current === "alan" && phase === "initial" ? '<div class="system-message">你们已经是好友了</div>' : ""}${messages[
+  body.innerHTML = `<div class="timestamp">${localClock()}</div>${messages[
     current
   ]
     .map((m) => {
@@ -369,6 +340,35 @@ function renderChat() {
   body.scrollTop = body.scrollHeight;
 }
 
+function ignoreFriendRequest() {
+  phoneApp.dataset.requestScreen = "inbox";
+  if (floodStarted) {
+    renderChat();
+    return;
+  }
+  floodStarted = true;
+  const requestContact = contacts.find(({ id }) => id === "stranger");
+  function addRequests(count, pitch) {
+    if (phase !== "initial") return;
+    friendRequestCount = count;
+    requestContact.badge = count > 99 ? "99+" : String(count);
+    requestContact.sub = `${requestContact.badge} 条新的好友申请`;
+    renderContacts();
+    if (current === "stranger" && phoneApp.dataset.screen === "chat" && phoneApp.dataset.requestScreen === "inbox") renderChat();
+    tone(pitch, 0.1, 0.055);
+  }
+  setCorruption(1);
+  addRequests(6, 610);
+  later(() => addRequests(19, 575), 330);
+  later(() => addRequests(53, 520), 740);
+  later(() => {
+    if (phase !== "initial") return;
+    setCorruption(2);
+    addRequests(maxFriendRequests, 420);
+    addMessage("alan", "你先别点，我这儿也一下子多了好多申请。");
+  }, 1230);
+}
+
 function selectChoice(choiceId) {
   const threadId = current;
   const thread = messages[threadId] || [];
@@ -392,13 +392,15 @@ function selectChoice(choiceId) {
   later(() => addMessage(threadId, choice.response), 850);
 }
 function selectChat(id) {
-  contacts.find((contact) => contact.id === id).badge = "";
+  const contact = contacts.find((person) => person.id === id);
+  if (id !== "stranger" || phase !== "initial" || !floodStarted) contact.badge = "";
   if (id === "official") {
     renderContacts();
     openCommunityFeed();
     return;
   }
   current = id;
+  phoneApp.dataset.requestScreen = id === "stranger" && floodStarted ? "inbox" : "card";
   communityPage.hidden = true;
   phoneApp.dataset.screen = "chat";
   $(".phone-list").hidden = true;
@@ -488,8 +490,10 @@ function acceptFriend() {
   if (phase !== "initial") return;
   started = true;
   changePhase("accepted");
-  knockAfter(1800, "accepted", { count: 3, intensity: 0.58, pan: -0.52 });
-  contacts.find(({ id }) => id === "stranger").name = girlName;
+  networkLookup ??= loadPlayerNetwork();
+  const contact = contacts.find(({ id }) => id === "stranger");
+  contact.name = girlName;
+  contact.badge = "";
   addMessage(
     "stranger",
     `你已添加了${girlName}，现在可以开始聊天了。`,
@@ -497,21 +501,39 @@ function acceptFriend() {
     true,
   );
   later(() => addMessage("stranger", "你终于加我好友了。"), 650);
+  later(() => addMessage("stranger", "我想和你玩个游戏。"), 1450);
   later(() => {
+    const device = escapeText(deviceLabel);
+    addMessage("stranger", device ? `你用的是 ${device}，是吗？` : "你在用什么看我的消息呀？");
+  }, 2400);
+  later(() => {
+    const region = escapeText(playerRegion);
+    addMessage("stranger", region ? `你在${region}那边，对吧？` : "你那边是哪里？我刚才还能看见。");
+  }, 3500);
+  later(() => addMessage("stranger", `现在是 ${localClock(true)}，对不对？`), 4550);
+  later(() => {
+    addMessage("stranger", "我在你身后");
+    soundscape.knock({ count: 2, intensity: 0.58, pan: 0.4 });
+  }, 5800);
+  later(() => {
+    invitationReady = true;
+    if (invitation) {
+      continueInvitation();
+      return;
+    }
     invitationPrompt = addMessage(
       "stranger",
-      "我想和你玩个游戏。\n就一局，好不好？",
+      "你不用转过来。陪我玩一局就好。",
       false,
       false,
       false,
-      invitation ? [] : [
-        { id: "play", label: "玩一局", reply: "好，就一局。" },
+      [
+        { id: "play", label: "玩一局", reply: "……就一局。" },
         { id: "refuse", label: "我不想玩", reply: "我不想玩。" },
       ],
     );
-  }, 1450);
-  later(publishRuntimeDetails, 2400);
-  later(() => addMessage("alan", "她还在找人陪她玩？那本计分纸，我小时候就见过。"), 2400);
+  }, 6650);
+  alanAfterAccept.forEach((line, index) => later(() => addMessage("alan", line), 3200 + 1060 * index));
 }
 function sendGameCard() {
   if (gameCardSent || phase !== "accepted") return;
@@ -527,12 +549,16 @@ function sendGameCard() {
 function respondToInvitation(answer) {
   if (invitation || phase !== "accepted") return;
   invitation = answer;
+  cancelLater(pendingReplies.stranger);
   if (invitationPrompt) invitationPrompt.choices = [];
   if (current === "stranger" && phoneApp.dataset.screen === "chat") renderChat();
-  if (answer === "play") {
+  if (invitationReady) continueInvitation();
+}
+function continueInvitation() {
+  if (invitation === "play") {
     later(() => {
       if (phase !== "accepted") return;
-      addMessage("stranger", "好呀。小时候我得赢了，妈妈才让我出去。");
+      addMessage("stranger", "你点开就行。我上次玩了一半，妈妈还没回来。");
       sendGameCard();
     }, 600);
     return;
@@ -805,7 +831,8 @@ function openRoomScene() {
   setCorruption(4);
   const panorama = asset("roomPanorama", `${publicBase}ai/room-panorama.webp`);
   const blood = asset("bloodStains", `${publicBase}ai/blood-stains.webp`);
-  modal(roomPhotoMarkup(panorama, blood), "room-photo-modal");
+  const crowd = asset("roomCrowd", `${publicBase}ai/room-crowd.webp`);
+  modal(roomPhotoMarkup(panorama, blood, crowd), "room-photo-modal");
   $(".overlay-pause").hidden = true;
   const room = $(".room-photo-modal");
   room.setAttribute("aria-label", "404 室");
@@ -906,39 +933,28 @@ function send() {
   }
   input.value = "";
   syncComposer();
-  addMessage(current, escapeText(text), true);
   const id = current;
+  addMessage(id, escapeText(text), true);
   if (id === "stranger" && phase === "accepted") {
+    if (invitation) return;
     const refuse = /不.{0,4}玩|拒绝|没空|不行|不可以|算了|别.{0,4}玩|^(不|不要|不用|no)[。！!，,\s]*$/i.test(text);
     const play = /^(好|好吧|好呀|可以|行|来吧|玩|玩一局|开始|yes)[。！!，,\s]*$/i.test(text);
     if (refuse || play) {
       respondToInvitation(refuse ? "refuse" : "play");
       return;
     }
-    if (!invitation) {
-      later(() => {
-        if (!invitation && phase === "accepted") addMessage("stranger", "我在门口等你。你陪我玩一局吗？");
-      }, 650);
-    }
-    return;
   }
-  later(() => {
-    const reply =
-      id === "alan"
-        ? phase === "initial"
-          ? /谁|哪|404|头像|好友/.test(text)
-            ? "她叫林晚。原来住在 404，2008 年后我就没见过她。"
-            : "别发语音。刚才你那条语音下面，还有另一个人在喘气。"
-          : phase === "ended"
-            ? "别回头。去睡吧。"
-            : "刚才进电梯的人按了四楼。我们这栋楼没有四楼。"
-        : id === "stranger"
-          ? "门还没有开。"
-          : id === "mom"
-            ? "妈在。早点睡，别玩手机了。"
-            : "你那边怎么有敲门声？";
-    addMessage(id, reply);
-  }, 1200);
+  queueContactReply(id, contactReply(id, phase, text, replyTurns[id] ?? 0));
+}
+function queueContactReply(id, lines) {
+  cancelLater(pendingReplies[id]);
+  replyTurns[id] = (replyTurns[id] ?? 0) + 1;
+  let index = 0;
+  function nextLine() {
+    addMessage(id, lines[index++]);
+    if (index < lines.length) pendingReplies[id] = later(nextLine, 430 + lines[index].length * 18);
+  }
+  if (lines.length) pendingReplies[id] = later(nextLine, 440 + lines[0].length * 20);
 }
 function showFavorites() {
   const returnToPreviousScreen =
@@ -1027,7 +1043,7 @@ $("#voice").onclick = () => {
 $("#details").onclick = () => {
   const info =
     current === "stranger"
-      ? `账号 · ${girlAccount}<br>来源 · 附近的人<br>设备 · ${escapeText(deviceLabel)}<br>公网 IP · ${escapeText(ipLabel())}<br>本地时间 · ${escapeText(localDateTime())}`
+      ? `账号 · ${girlAccount}<br>来源 · 附近的人`
       : "已添加至联系人";
   modal(
     `<button class="modal-close" id="close-modal" aria-label="关闭">${icon("close")}</button><h2>聊天详情</h2><div class="details-identity">${av(current)}<div><strong>${titleMap[current]}</strong><p>${info}</p></div></div><div class="setting-group"><button id="detail-saved"><span>${icon("bookmark")}收藏</span>${icon("arrow")}</button></div>`,
@@ -1065,37 +1081,35 @@ document.addEventListener("keydown", (e) => {
   }
 });
 function clock() {
-  const now = new Date();
-  $("#clock").textContent = new Intl.DateTimeFormat("zh-CN", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).format(now);
+  $("#clock").textContent = localClock();
 }
 clock();
 setInterval(clock, 1000);
-function ipLabel() {
-  return publicIp || (ipLookupFinished ? "无法获取" : "正在获取");
-}
-async function getIp() {
+async function lookupNetwork(url, timeout) {
   try {
-    const response = await fetch("https://api.ipify.org?format=json", {
-      signal: AbortSignal.timeout(4500),
+    const response = await fetch(url, {
+      signal: AbortSignal.timeout(timeout),
       cache: "no-store",
       referrerPolicy: "no-referrer",
     });
-    if (!response.ok) return;
-    const { ip } = await response.json();
-    if (typeof ip === "string") publicIp = ip.trim();
+    if (response.ok) return await response.json();
   } catch {
     // The lookup can be blocked or unavailable on the player's network.
-  } finally {
-    ipLookupFinished = true;
-    $("#ip").textContent = ipLabel();
-    refreshRuntimeDetails();
   }
+  return {};
 }
-getIp();
+async function loadPlayerNetwork() {
+  $("#ip").textContent = "正在获取";
+  const data = await lookupNetwork("https://ipwho.is/?lang=zh-CN&fields=success,ip,city,region", 3100);
+  if (data?.success) {
+    const area = [data.city, data.region].find((value) => typeof value === "string" && value.trim());
+    if (area) playerRegion = area.trim().slice(0, 50);
+  }
+  const result = data?.success && data.ip
+    ? data
+    : await lookupNetwork("https://api.ipify.org?format=json", 3100);
+  $("#ip").textContent = typeof result?.ip === "string" && result.ip.trim() ? result.ip.trim() : "无法获取";
+}
 openList("chat");
 loadMedia();
 // Game timers use elapsed active time; background tabs never fast-forward the story.

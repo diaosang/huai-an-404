@@ -13,7 +13,10 @@
     "jumpscareBehind": "/ai/jumpscare-behind.webp",
     "jumpscareIdle": "/ai/jumpscare-idle.webp",
     "roomPanorama": "/ai/room-panorama.webp",
-    "bloodStains": "/ai/blood-stains.webp"
+    "bloodStains": "/ai/blood-stains.webp",
+    "jumpscareBehindV2": "/ai/jumpscare-behind-v2.webp",
+    "jumpscareIdleV2": "/ai/jumpscare-idle-v2.webp",
+    "roomCrowd": "/ai/room-crowd.webp"
   },
   "stages": [
     {

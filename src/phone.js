@@ -14,7 +14,7 @@ export function phoneMarkup({ icon, avatar }) {
         <section class="phone-screen phone-list">
           <header class="list-header">
             <h1 id="list-title">消息</h1>
-            <button class="phone-action new-message" id="add" aria-label="新的朋友">${icon("plus")}</button>
+            <button class="phone-action new-message" id="add" aria-label="新的朋友">${icon("plus")}<span class="request-indicator" id="request-indicator" hidden></span></button>
           </header>
           <label class="phone-search">${icon("search")}<input id="search" placeholder="搜索" aria-label="搜索联系人" type="search" autocomplete="off"></label>
           <div id="contacts" class="phone-contacts"></div>
@@ -24,7 +24,7 @@ export function phoneMarkup({ icon, avatar }) {
               <button id="sound"><span>${icon("sound")}声音</span><span class="setting-value" id="sound-state">开启</span></button>
               <button id="pause"><span>${icon("pause")}暂停</span>${icon("arrow")}</button>
               <button id="saved"><span>${icon("bookmark")}收藏</span>${icon("arrow")}</button>
-              <div><span>${icon("wifi")}网络地址</span><span class="setting-value" id="ip">正在获取</span></div>
+              <div><span>${icon("wifi")}网络地址</span><span class="setting-value" id="ip">未查询</span></div>
               <button id="restart"><span>${icon("reset")}重新开始</span>${icon("arrow")}</button>
             </div>
           </div>
@@ -55,8 +55,8 @@ export function phoneMarkup({ icon, avatar }) {
       <div class="phone-home" aria-hidden="true"><i></i></div>
       <div id="modal-root"></div>
       <div id="toast" role="status"></div>
-      <img id="jumpscare" class="room-scare" src="${import.meta.env.BASE_URL}ai/jumpscare-behind.webp" alt="" aria-hidden="true" hidden>
-      <img id="jumpscare-idle" class="room-scare" src="${import.meta.env.BASE_URL}ai/jumpscare-idle.webp" alt="" aria-hidden="true" hidden>
+      <img id="jumpscare" class="room-scare" src="${import.meta.env.BASE_URL}ai/jumpscare-behind-v2.webp" alt="" aria-hidden="true" hidden>
+      <img id="jumpscare-idle" class="room-scare" src="${import.meta.env.BASE_URL}ai/jumpscare-idle-v2.webp" alt="" aria-hidden="true" hidden>
       <div class="corruption-layer"></div>
     </main>`;
 }

@@ -46,6 +46,38 @@
   height: 100%;
 }
 
+.room-photo-frame::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(to bottom, #12090955 0 1px, transparent 1px 4px),
+    radial-gradient(ellipse at 50% 49%, transparent 26%, #280607 100%);
+  opacity: var(--room-interference, 0);
+  transition: opacity 600ms ease-in;
+}
+
+.room-photo-frame[data-blood-level="2"] {
+  --room-interference: .22;
+}
+
+.room-photo-frame[data-blood-level="3"] {
+  --room-interference: .42;
+}
+
+.room-photo-frame[data-blood-level="4"] {
+  --room-interference: .64;
+}
+
+.room-photo-frame:is([data-blood-level="3"], [data-blood-level="4"]) canvas {
+  filter: sepia(.16) saturate(.82) brightness(.73) contrast(1.24);
+}
+
+.room-photo-frame[data-blood-level="4"] canvas {
+  filter: sepia(.21) saturate(.85) brightness(.67) contrast(1.26);
+}
+
 .room-door-access {
   position: absolute;
   top: 50%;
@@ -63,4 +95,11 @@
   opacity: 1;
   outline: 2px solid #e1cfab;
   background: transparent;
+  z-index: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .room-photo-frame::after {
+    transition: none;
+  }
 }

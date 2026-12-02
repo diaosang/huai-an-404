@@ -1,0 +1,97 @@
+.request-inbox {
+  overflow: hidden;
+  border-radius: 12px;
+  background: #fff;
+  color: #191c24;
+}
+
+.request-inbox-count {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 13px 14px;
+  color: #616672;
+  font-size: 13px;
+}
+
+.request-count,
+.phone-action .request-indicator {
+  border-radius: 999px;
+  background: #e74e50;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 17px;
+  min-width: 18px;
+  padding: 0 4px;
+  text-align: center;
+}
+
+.phone-action.new-message {
+  position: relative;
+}
+
+.phone-action .request-indicator {
+  position: absolute;
+  top: -3px;
+  right: -4px;
+}
+
+.flood-request {
+  width: 100%;
+  border-top: 1px solid #e9ebf0;
+  background: #fff;
+}
+
+.flood-request > summary,
+.flood-original {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.flood-request > summary::-webkit-details-marker {
+  display: none;
+}
+
+.flood-request .avatar {
+  width: 39px;
+  height: 39px;
+  flex: 0 0 auto;
+  border-radius: 9px;
+}
+
+.flood-avatar {
+  display: grid;
+  place-items: center;
+  background: var(--avatar-tint);
+  color: #fff9;
+}
+
+.flood-avatar .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.flood-request-copy {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 4px;
+}
+
+.flood-request-copy span,
+.flood-request time,
+.flood-detail {
+  color: #676c78;
+  font-size: 12px;
+}
+
+.flood-detail {
+  display: grid;
+  gap: 5px;
+  padding: 0 12px 12px 61px;
+}

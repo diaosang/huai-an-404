@@ -17,6 +17,9 @@ NARRATIVE_PHOTOS = (
     ("jumpscare-idle", "jumpscareIdle", "jumpscare-idle", (1024, 1536), 90),
     ("room-panorama", "roomPanorama", "room-panorama", (2048, 1024), 88),
     ("blood-stains", "bloodStains", "blood-stains", (1280, 1280), 90),
+    ("jumpscare-behind-v2", "jumpscareBehindV2", "jumpscare-behind-v2", (1024, 1536), 92),
+    ("jumpscare-idle-v2", "jumpscareIdleV2", "jumpscare-idle-v2", (1024, 1536), 92),
+    ("room-crowd", "roomCrowd", "room-crowd", (1536, 1024), 92),
 )
 
 
@@ -138,7 +141,12 @@ def main():
         path = source / f"{source_name}.png"
         if path.is_file():
             with Image.open(path) as image:
-                photo = stain_alpha(image) if key == "bloodStains" else image.convert("RGB")
+                if key == "bloodStains":
+                    photo = stain_alpha(image)
+                elif key == "roomCrowd":
+                    photo = image.convert("RGBA")
+                else:
+                    photo = image.convert("RGB")
                 if key == "roomPanorama":
                     with Image.open(source / "room-view.png") as room_photo:
                         photo = correct_room_number(photo, room_photo)
