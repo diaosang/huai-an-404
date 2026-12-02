@@ -14,9 +14,9 @@ export function phoneMarkup({ icon, avatar }) {
         <section class="phone-screen phone-list">
           <header class="list-header">
             <h1 id="list-title">消息</h1>
-            <button class="phone-action new-message" id="add" aria-label="新的朋友">${icon("plus")}<span class="request-indicator" id="request-indicator" hidden></span></button>
+            <button class="phone-action new-message" id="add" aria-label="新的朋友">${icon("addContact")}<span class="request-indicator" id="request-indicator" hidden></span></button>
           </header>
-          <label class="phone-search">${icon("search")}<input id="search" placeholder="搜索" aria-label="搜索联系人" type="search" autocomplete="off"></label>
+          <label class="phone-search"><span class="phone-search-field">${icon("search")}<input id="search" placeholder="搜索" aria-label="搜索联系人" type="search" autocomplete="off"></span></label>
           <div id="contacts" class="phone-contacts"></div>
           <div id="phone-profile" class="phone-profile" hidden>
             <div class="profile-card">${avatar("self")}<div><strong>我</strong><p>账号 · huai_an_404</p></div></div>
@@ -43,11 +43,11 @@ export function phoneMarkup({ icon, avatar }) {
           </header>
           <div class="chat-body" id="chat-body"></div>
           <form class="composer" id="composer" autocomplete="off">
-            <button type="button" id="voice" class="phone-action" aria-label="语音通话">${icon("phone")}</button>
+            <button type="button" id="voice" class="phone-action" aria-label="语音通话">${icon("voice")}</button>
             <textarea id="message-input" rows="1" aria-label="消息内容" enterkeyhint="send" maxlength="500"></textarea>
             <button type="button" id="emoji" class="phone-action" aria-label="表情">${icon("smile")}</button>
             <button type="button" id="attach" class="phone-action" aria-label="更多功能">${icon("plus")}</button>
-            <button id="send" class="phone-action" aria-label="发送" type="submit" hidden>${icon("send")}</button>
+            <button id="send" class="phone-action" aria-label="发送" type="submit" hidden>发送</button>
           </form>
         </section>
         <section class="phone-screen community-page" id="community-page" aria-label="便民服务" hidden></section>

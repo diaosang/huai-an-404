@@ -102,7 +102,7 @@ function displayDate(date) {
 }
 
 function shortDate({ date, id }) {
-  if (id === ARCHIVE_ARTICLE_ID) return date.replaceAll("-", ".");
+  if (id === ARCHIVE_ARTICLE_ID) return date.replace(/-/g, ".");
   const [, month, day] = date.split("-");
   return `${Number(month)}月${Number(day)}日`;
 }

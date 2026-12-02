@@ -7,4 +7,9 @@ const repositoryBase =
 
 export default defineConfig({
   base: repositoryBase,
+  build: {
+    target: "es2017",
+    cssTarget: "chrome61",
+    modulePreload: false,
+  },
 });

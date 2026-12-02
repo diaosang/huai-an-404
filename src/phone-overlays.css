@@ -1,6 +1,9 @@
 .phone-device .modal-backdrop {
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 50;
   grid-template-rows: minmax(0, 1fr);
   align-items: end;
@@ -61,14 +64,16 @@
   line-height: 1.85;
 }
 
-.phone-device .modal-backdrop:has(.call-modal, .game-modal) {
+.phone-device .modal-backdrop[data-modal="call-modal"],
+.phone-device .modal-backdrop[data-modal="game-modal"] {
   display: block;
   padding: 0;
   background: #111815;
   backdrop-filter: none;
 }
 
-.phone-device .modal:is(.call-modal, .game-modal) {
+.phone-device .call-modal,
+.phone-device .game-modal {
   height: 100%;
   width: 100%;
   max-height: none;
@@ -93,7 +98,7 @@
   font-size: 12px;
 }
 
-.phone-device .modal-backdrop:has(.game-modal) .overlay-pause {
+.phone-device .modal-backdrop[data-modal="game-modal"] .overlay-pause {
   top: calc(var(--phone-status-height, 48px) + 7px);
   color: #665d42;
   background: #2c27140e;
@@ -103,32 +108,54 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: calc(var(--phone-status-height, 48px) + clamp(25px, 7dvh, 66px)) 24px
-    calc(var(--phone-bottom-height, 26px) + 24px);
+  padding: calc(var(--phone-status-height, 48px) + 48px) 24px calc(var(--phone-bottom-height, 26px) + 38px);
+  position: relative;
   overflow: auto;
-  background: #131917;
-  color: #fbfdfc;
+  background: #17211f;
+  color: #f0f4f0;
 }
 
 .phone-device .call-noise {
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   background:
-    radial-gradient(ellipse 110% 75% at 55% 0%, #354441, transparent 82%),
-    linear-gradient(163deg, #1b2724 2%, #151d1b 60%, #0b1010 100%);
+    radial-gradient(ellipse 95% 75% at 62% 15%, #293b351a, #0b1211c9),
+    linear-gradient(155deg, #26332c28, #0a1211e0);
+  opacity: 1;
+}
+
+.phone-device .call-noise::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background: var(--caller-image) center 36% / cover;
+  filter: blur(35px) grayscale(.26) brightness(.6);
+  opacity: .34;
+}
+
+.phone-device .call-profile,
+.phone-device .call-controls {
+  position: relative;
 }
 
 .phone-device .call-profile > .avatar {
-  width: clamp(66px, 12dvh, 96px);
-  height: clamp(66px, 12dvh, 96px);
-  border-radius: 22px;
+  width: 78px;
+  height: 78px;
+  border-radius: 12px;
   border: 1px solid #ffffff28;
   box-shadow: 0 6px 24px #0005;
 }
 
 .phone-device .call-profile h2 {
-  margin: 22px 0 8px;
+  margin: 17px 0 8px;
   color: #f4f7f6;
   font-family: inherit;
-  font-size: 26px;
+  font-size: 24px;
   font-weight: 600;
   letter-spacing: normal;
 }
@@ -157,7 +184,8 @@
 }
 
 .phone-device .call-controls {
-  width: min(100%, 290px);
+  width: 100%;
+  max-width: 265px;
   margin-top: auto;
   justify-content: space-between;
   padding: 0 12px;
@@ -173,14 +201,14 @@
 }
 
 .phone-device .call-controls i {
-  width: 68px;
+  width: 60px;
   height: 60px;
   margin-bottom: 10px;
-  border-radius: 23px;
+  border-radius: 50%;
 }
 
 .phone-device .call-controls .reject {
-  background: #d84454;
+  background: #b6484d;
   transform: none;
 }
 
@@ -189,7 +217,7 @@
 }
 
 .phone-device .call-controls .answer {
-  background: #177a5c;
+  background: #237c65;
 }
 
 .phone-device .call-address {
@@ -212,25 +240,23 @@
   overflow: auto;
 }
 
-.phone-device:has(.game-modal):not(:has(.game-result, #pause-screen))
-  .phone-status,
-.phone-device:has(.game-modal):not(:has(.game-result, #pause-screen))
-  .phone-home {
+body:not(.paused) .phone-device[data-overlay="game-modal"][data-phase="game"] .phone-status,
+body:not(.paused) .phone-device[data-overlay="game-modal"][data-phase="game"] .phone-home {
   color: #292820;
 }
 
-.phone-device:has(.game-modal):not(:has(.game-result, #pause-screen))
-  .phone-battery
-  b {
+body:not(.paused) .phone-device[data-overlay="game-modal"][data-phase="game"] .phone-battery b {
   color: #fff;
 }
 
-.phone-device .game-modal:has(.game-result) {
+.phone-device[data-phase="won"] .game-modal,
+.phone-device[data-phase="failed"] .game-modal {
   display: flex;
   background: #0d0908;
 }
 
-.phone-device .modal-backdrop:has(.game-result) .overlay-pause {
+.phone-device[data-phase="won"] [data-modal="game-modal"] .overlay-pause,
+.phone-device[data-phase="failed"] [data-modal="game-modal"] .overlay-pause {
   display: none;
 }
 
@@ -373,7 +399,7 @@
   pointer-events: auto;
 }
 
-.phone-device:has(.room-scare:not([hidden])) .room-photo-modal {
+.phone-device.scare-active .room-photo-modal {
   pointer-events: none;
 }
 
@@ -398,13 +424,13 @@
   background: #4a463b;
 }
 
-.phone-device:has(.game-modal[data-round="3"]) .phone-status,
-.phone-device:has(.game-modal[data-round="3"]) .phone-home,
-.phone-device:has(.game-modal[data-round="3"]) .overlay-pause {
+.phone-device[data-round="3"] .phone-status,
+.phone-device[data-round="3"] .phone-home,
+.phone-device[data-round="3"] .overlay-pause {
   color: #ebe4ce;
 }
 
-.phone-device:has(.game-modal[data-round="3"]) .phone-battery b {
+.phone-device[data-round="3"] .phone-battery b {
   color: #292b24;
 }
 

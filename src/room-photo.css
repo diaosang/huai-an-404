@@ -1,4 +1,4 @@
-.phone-device .modal-backdrop:has(.room-photo-modal) {
+.phone-device .modal-backdrop[data-modal="room-photo-modal"] {
   display: block;
   padding: 0;
   background: #080806;
@@ -17,8 +17,8 @@
   box-shadow: none;
 }
 
-.phone-device:has(.room-photo-modal) .phone-status,
-.phone-device:has(.room-photo-modal) .phone-home {
+.phone-device[data-overlay="room-photo-modal"] .phone-status,
+.phone-device[data-overlay="room-photo-modal"] .phone-home {
   visibility: hidden;
 }
 
@@ -44,45 +44,58 @@
   display: block;
   width: 100%;
   height: 100%;
+  filter: brightness(var(--camera-exposure, .96)) saturate(var(--camera-saturation, .9)) contrast(1.09);
 }
 
 .room-photo-frame::after {
   content: "";
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   pointer-events: none;
   background:
-    repeating-linear-gradient(to bottom, #12090955 0 1px, transparent 1px 4px),
-    radial-gradient(ellipse at 50% 49%, transparent 26%, #280607 100%);
-  opacity: var(--room-interference, 0);
-  transition: opacity 600ms ease-in;
+    radial-gradient(ellipse at 50% 46%, transparent 30%, #0e0907 100%),
+    linear-gradient(169deg, #7754402b, transparent 52%, #2a1a1466);
+  opacity: var(--camera-vignette, .23);
+}
+
+.room-photo-frame.room-signal-break::after {
+  background:
+    linear-gradient(to bottom, transparent 24%, #192b2624 24% 31%, transparent 31% 69%, #4e293247 69% 76%, transparent 76%),
+    radial-gradient(ellipse at 50% 46%, transparent 26%, #130a08 100%);
 }
 
 .room-photo-frame[data-blood-level="2"] {
-  --room-interference: .22;
+  --camera-exposure: .91;
+  --camera-saturation: .85;
+  --camera-vignette: .34;
 }
 
 .room-photo-frame[data-blood-level="3"] {
-  --room-interference: .42;
+  --camera-exposure: .82;
+  --camera-saturation: .82;
+  --camera-vignette: .46;
 }
 
 .room-photo-frame[data-blood-level="4"] {
-  --room-interference: .64;
+  --camera-exposure: .75;
+  --camera-saturation: .78;
+  --camera-vignette: .54;
 }
 
-.room-photo-frame:is([data-blood-level="3"], [data-blood-level="4"]) canvas {
-  filter: sepia(.16) saturate(.82) brightness(.73) contrast(1.24);
-}
-
-.room-photo-frame[data-blood-level="4"] canvas {
-  filter: sepia(.21) saturate(.85) brightness(.67) contrast(1.26);
+@media (prefers-reduced-motion: no-preference) {
+  .room-photo-frame canvas {
+    transition: filter 700ms ease-in-out;
+  }
 }
 
 .room-door-access {
   position: absolute;
   top: 50%;
   left: 50%;
-  translate: -50% -50%;
+  transform: translate(-50%, -50%);
   width: 42px;
   height: 42px;
   padding: 0;
@@ -96,10 +109,4 @@
   outline: 2px solid #e1cfab;
   background: transparent;
   z-index: 1;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .room-photo-frame::after {
-    transition: none;
-  }
 }

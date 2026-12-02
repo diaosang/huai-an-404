@@ -11,9 +11,11 @@ function rotate(x, y, angle) {
 export function panoramaPoint({ yaw, pitch, aspect, vertical }, x, y, perspective) {
   const halfWidth = aspect * vertical;
   if (!perspective) {
+    const halfHeight = Math.atan(vertical) / pi;
+    const center = Math.max(halfHeight, Math.min(1 - halfHeight, 0.5 - pitch / pi));
     return {
       u: (0.5 + (yaw + x * Math.atan(halfWidth)) / turn + 1) % 1,
-      v: 0.5 - (pitch + y * Math.atan(vertical)) / pi,
+      v: center - y * halfHeight,
     };
   }
   const [up, forward] = rotate(y * vertical, 1, pitch);

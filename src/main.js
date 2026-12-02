@@ -35,6 +35,8 @@ const icons = {
     '<rect x="2" y="5" width="14" height="14" rx="3"/><path d="m16 9 6-4v14l-6-4"/>',
   search: '<circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/>',
   plus: '<path d="M12 4v16M4 12h16"/>',
+  addContact: '<circle cx="9" cy="7.5" r="3.25"/><path d="M2.75 20v-2.3a5.7 5.7 0 0 1 5.7-5.7h1.1c2.2 0 4.1 1.3 5.1 3.2M17.5 8v8m-4-4h8"/>',
+  voice: '<circle cx="12" cy="12" r="9"/><path d="M8 12h.06m2-2a3 3 0 0 1 0 4m2.6-6a6 6 0 0 1 0 8"/>',
   sound:
     '<path d="m10 5-5 4H2v6h3l5 4ZM14 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>',
   mute: '<path d="m10 5-5 4H2v6h3l5 4ZM16 9l6 6m0-6-6 6"/>',
@@ -51,7 +53,6 @@ const icons = {
   person:
     '<circle cx="12" cy="8" r="3.5"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/>',
   wifi: '<path d="M2 8a15 15 0 0 1 20 0M5.5 11.5a10 10 0 0 1 13 0M9 15a4.5 4.5 0 0 1 6 0"/><circle cx="12" cy="18.5" r="1" fill="currentColor" stroke="none"/>',
-  send: '<path d="M12 19V5m-6 6 6-6 6 6"/>',
   pause: '<path d="M9 5v14m6-14v14"/>',
 };
 const icon = (name, cls = "") =>
@@ -90,6 +91,7 @@ let friendRequestCount = 1;
 let floodStarted = false;
 function changePhase(next) {
   phase = next;
+  phone.dataset.phase = next;
   soundscape.setScene(next === "game" ? "game-1" : next);
 }
 function knockAfter(delay, expectedPhase, details) {
@@ -277,7 +279,7 @@ function renderContacts(filter = $("#search").value.trim()) {
       .filter((contact) => (contact.name + contact.sub).includes(filter))
       .map(
         (contact) =>
-          `<button class="contact" data-contact="${contact.id}"><div class="avatar-wrap">${contactAvatar(contact.id)}</div><div class="contact-text"><strong>${contact.name}</strong><p>${contact.sub}</p></div><time>${contact.time}</time>${contact.badge ? `<span class="badge">${contact.badge}</span>` : ""}</button>`,
+          `<button class="contact" data-contact="${contact.id}"><div class="avatar-wrap">${contactAvatar(contact.id)}${contact.badge ? `<span class="badge">${contact.badge}</span>` : ""}</div><div class="contact-text"><strong>${contact.name}</strong><p>${contact.sub}</p></div><time>${contact.time}</time></button>`,
       )
       .join("") || '<div class="empty-state">没有找到联系人</div>';
   const count = friendRequestCount > 99 ? "99+" : String(friendRequestCount);
@@ -311,9 +313,8 @@ function renderChat() {
     $("#decline-friend").onclick = ignoreFriendRequest;
     return;
   }
-  body.innerHTML = `<div class="timestamp">${localClock()}</div>${messages[
-    current
-  ]
+  const thread = messages[current];
+  body.innerHTML = `<div class="timestamp">${thread[0]?.time || "刚刚"}</div>${thread
     .map((m) => {
       if (m.system) return `<div class="system-message">${m.text}</div>`;
       const choices = m.choices?.length
@@ -326,7 +327,8 @@ function renderChat() {
         : "";
       const cardClass = m.card ? "mini-bubble" : "";
       const noticeClass = m.notice ? " notice-bubble" : "";
-      return `<div class="message ${m.self ? "outgoing" : ""}">${av(m.self ? "self" : current)}<div class="bubble ${cardClass}${noticeClass}">${m.notice ? `<button type="button" class="notice-card" id="open-service">${m.text}<span>打开便民服务 ${icon("arrow")}</span></button>` : m.text}${choices}</div></div>`;
+      const callClass = m.call ? " call-bubble" : "";
+      return `<div class="message ${m.self ? "outgoing" : ""}">${av(m.self ? "self" : current)}<div class="bubble ${cardClass}${noticeClass}${callClass}">${m.notice ? `<button type="button" class="notice-card" id="open-service">${m.text}<span>打开便民服务 ${icon("arrow")}</span></button>` : m.call ? `${icon("video")}<span>${m.text}</span>` : m.text}${choices}</div></div>`;
     })
     .join("")}`;
   $("#open-mini")?.addEventListener("click", openGame);
@@ -411,12 +413,13 @@ function selectChat(id) {
   renderChat();
   tone(540, 0.045, 0.025);
 }
-function addMessage(id, text, self = false, system = false, card = false, choices = []) {
-  const message = { text, self, system, card, choices };
+function addMessage(id, text, self = false, system = false, card = false, choices = [], call = false) {
+  const time = localClock();
+  const message = { text, self, system, card, choices, call, time };
   messages[id].push(message);
   const c = contacts.find((c) => c.id === id);
   c.sub = text.replace(/<[^>]*>/g, "").slice(0, 28);
-  c.time = "刚刚";
+  c.time = time;
   if (current !== id || phoneApp.dataset.screen !== "chat")
     c.badge = String(Number(c.badge || 0) + 1);
   renderContacts();
@@ -438,14 +441,20 @@ function toggleSound() {
   $("#sound-state").textContent = muted ? "关闭" : "开启";
 }
 function modal(html, cls = "") {
-  phoneApp.inert = true;
+  phoneApp.setAttribute("inert", "");
+  phoneApp.setAttribute("aria-hidden", "true");
+  phone.dataset.overlay = cls;
+  delete phone.dataset.round;
   $("#modal-root").innerHTML =
-    `<div class="modal-backdrop"><button class="overlay-pause" aria-label="暂停体验" title="暂停体验">Ⅱ</button><section class="modal ${cls}" role="dialog" aria-modal="true">${html}</section></div>`;
+    `<div class="modal-backdrop" data-modal="${cls}"><button class="overlay-pause" aria-label="暂停体验" title="暂停体验">Ⅱ</button><section class="modal ${cls}" role="dialog" aria-modal="true">${html}</section></div>`;
   $("#close-modal")?.addEventListener("click", closeModal);
   $(".overlay-pause").onclick = pause;
 }
 function closeModal() {
-  phoneApp.inert = false;
+  phoneApp.removeAttribute("inert");
+  phoneApp.removeAttribute("aria-hidden");
+  delete phone.dataset.overlay;
+  delete phone.dataset.round;
   $("#modal-root").innerHTML = "";
 }
 function openCommunityScreen() {
@@ -618,7 +627,7 @@ function startGame() {
     .forEach((h) => (h.onclick = () => hitHole(h)));
   applyGameMedia(1);
   const panel = $(".game-modal");
-  panel.dataset.round = "1";
+  phone.dataset.round = panel.dataset.round = "1";
   panel.dataset.pressure = "0";
   panel.dataset.spawn = "0";
   gameTimer = setInterval(() => {
@@ -643,7 +652,7 @@ function startGame() {
       $("#countdown").textContent = "00:18";
       $("#roundbar").style.width = "100%";
       panel.classList.remove("countdown");
-      panel.dataset.round = round;
+      phone.dataset.round = panel.dataset.round = String(round);
       applyGameMedia(round);
       updateGamePressure();
     }
@@ -802,10 +811,12 @@ function beginCalls() {
 function showCall() {
   if (phase !== "call" || $(".call-modal")) return;
   callCount++;
+  const portrait = asset("stranger", `${publicBase}ai/stranger.webp`);
   modal(
-    `<div class="call-noise"></div><div class="call-profile">${av("stranger", "stranger-avatar")}<h2>${girlName}</h2><p>邀请你进行视频通话</p></div><div class="call-controls"><button id="reject-call"><i class="reject">${icon("phone")}</i><span>拒绝</span></button><button id="answer-call"><i class="answer">${icon("video")}</i><span>接听</span></button></div>`,
+    `<div class="call-noise" aria-hidden="true"></div><div class="call-profile">${av("stranger", "stranger-avatar")}<h2>${girlName}</h2><p>邀请你进行视频通话</p></div><div class="call-controls"><button id="reject-call"><i class="reject">${icon("phone")}</i><span>拒绝</span></button><button id="answer-call"><i class="answer">${icon("video")}</i><span>接听</span></button></div>`,
     "call-modal",
   );
+  $(".call-noise").style.setProperty("--caller-image", `url("${portrait}")`);
   const ring = () => {
     if (paused) return;
     tone(520, 0.55, 0.08);
@@ -817,7 +828,8 @@ function showCall() {
   $("#reject-call").onclick = () => {
     clearInterval(ringTimer);
     closeModal();
-    addMessage("stranger", `[未接来电 ${callCount}] 门还没有开。`);
+    addMessage("stranger", "未接视频通话", false, false, false, [], true);
+    if (callCount === 1) later(() => addMessage("stranger", "我听见你按了。门还关着。"), 850);
     later(showCall, 2200);
   };
   $("#answer-call").onclick = answerCall;
@@ -849,20 +861,21 @@ function closeRoomScene() {
   cleanUpRoom?.();
   cleanUpRoom = undefined;
   document.querySelectorAll(".room-scare").forEach((image) => { image.hidden = true; });
+  phone.classList.remove("scare-active");
 }
 function openDoorLock() {
   if (phase !== "room") return;
   const lock = $(".room-lock");
   if (!lock || !lock.hidden) return;
   const frame = $(".room-photo-frame");
-  frame.inert = true;
+  frame.setAttribute("inert", "");
   lock.hidden = false;
   lock.innerHTML = `<section class="lock-panel" aria-labelledby="lock-title"><button type="button" id="close-lock" aria-label="关闭密码锁">${icon("close")}</button><h2 id="lock-title">门锁</h2>${doorCode
     ? '<form id="door-password-form"><label for="door-password">输入四位密码</label><input id="door-password" type="text" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required><p id="lock-error" role="status" hidden>密码不对。再想一想。</p><button class="dark-btn" type="submit">开门</button></form>'
     : '<p>钥匙留在最后一关。赢了才有开门密码。</p><button id="retry-game" class="dark-btn">再玩一局</button>'}</section>`;
   $("#close-lock").onclick = () => {
     lock.hidden = true;
-    frame.inert = false;
+    frame.removeAttribute("inert");
     frame.focus({ preventScroll: true });
   };
   $("#close-lock").focus({ preventScroll: true });
@@ -885,6 +898,7 @@ function scare(kind) {
   if (phase !== "room") return;
   const el = kind === "behind" ? $("#jumpscare") : $("#jumpscare-idle");
   el.hidden = false;
+  phone.classList.add("scare-active");
   if (kind === "behind") {
     tone(47, 0.85, 0.22, "sawtooth");
     tone(1760, 0.4, 0.08, "square");
@@ -892,7 +906,10 @@ function scare(kind) {
     tone(61, 0.8, 0.19, "sawtooth");
     tone(1120, 0.47, 0.07, "triangle");
   }
-  later(() => { el.hidden = true; }, 1000);
+  later(() => {
+    el.hidden = true;
+    phone.classList.remove("scare-active");
+  }, 1000);
 }
 function finish() {
   if (phase !== "room" || !doorCode) return;
@@ -1074,7 +1091,7 @@ function pause() {
 $("#pause").onclick = pause;
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") pause();
-  if (!phoneApp.inert && (e.ctrlKey || e.metaKey) && e.key === "k") {
+  if (!phoneApp.hasAttribute("inert") && (e.ctrlKey || e.metaKey) && e.key === "k") {
     e.preventDefault();
     openList("chat");
     $("#search").focus();
@@ -1086,15 +1103,25 @@ function clock() {
 clock();
 setInterval(clock, 1000);
 async function lookupNetwork(url, timeout) {
+  const controller = typeof AbortController === "function" ? new AbortController() : null;
+  let timer;
+  const fallback = new Promise((resolve) => {
+    timer = setTimeout(() => {
+      resolve({});
+      controller?.abort();
+    }, timeout);
+  });
   try {
-    const response = await fetch(url, {
-      signal: AbortSignal.timeout(timeout),
+    const request = fetch(url, {
+      signal: controller?.signal,
       cache: "no-store",
       referrerPolicy: "no-referrer",
-    });
-    if (response.ok) return await response.json();
+    }).then((response) => response.ok ? response.json() : {});
+    return await Promise.race([request, fallback]);
   } catch {
     // The lookup can be blocked or unavailable on the player's network.
+  } finally {
+    clearTimeout(timer);
   }
   return {};
 }
@@ -1111,6 +1138,7 @@ async function loadPlayerNetwork() {
   $("#ip").textContent = typeof result?.ip === "string" && result.ip.trim() ? result.ip.trim() : "无法获取";
 }
 openList("chat");
+document.documentElement.dataset.appReady = "true";
 loadMedia();
 // Game timers use elapsed active time; background tabs never fast-forward the story.
 document.addEventListener("visibilitychange", () => {

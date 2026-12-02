@@ -1,8 +1,8 @@
 .request-inbox {
   overflow: hidden;
-  border-radius: 12px;
+  border-radius: 7px;
   background: #fff;
-  color: #191c24;
+  color: var(--phone-ink);
 }
 
 .request-inbox-count {
@@ -10,7 +10,7 @@
   align-items: center;
   justify-content: space-between;
   padding: 13px 14px;
-  color: #616672;
+  color: var(--phone-soft);
   font-size: 13px;
 }
 
@@ -33,13 +33,13 @@
 
 .phone-action .request-indicator {
   position: absolute;
-  top: -3px;
-  right: -4px;
+  top: 1px;
+  right: -2px;
 }
 
 .flood-request {
   width: 100%;
-  border-top: 1px solid #e9ebf0;
+  border-top: 1px solid var(--phone-line);
   background: #fff;
 }
 
@@ -47,7 +47,6 @@
 .flood-original {
   display: flex;
   align-items: center;
-  gap: 10px;
   padding: 10px 12px;
   text-align: left;
   cursor: pointer;
@@ -61,7 +60,8 @@
   width: 39px;
   height: 39px;
   flex: 0 0 auto;
-  border-radius: 9px;
+  border-radius: 6px;
+  margin-right: 10px;
 }
 
 .flood-avatar {
@@ -86,7 +86,7 @@
 .flood-request-copy span,
 .flood-request time,
 .flood-detail {
-  color: #676c78;
+  color: var(--phone-soft);
   font-size: 12px;
 }
 

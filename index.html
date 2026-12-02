@@ -2,12 +2,65 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content" />
     <meta name="theme-color" content="#ffffff" />
     <title>消息</title>
+    <style>
+      html:not([data-app-ready]) #app,
+      html[data-app-ready] .startup-help,
+      .startup-help[hidden] {
+        display: none;
+      }
+      .startup-help {
+        max-width: 340px;
+        margin: 16vh auto 0;
+        padding: 20px 24px;
+        background: #fff;
+        border-radius: 12px;
+        color: #1f2422;
+        font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Microsoft YaHei", sans-serif;
+      }
+      .startup-help h1 {
+        font-size: 20px;
+        margin: 0;
+      }
+      .startup-help button {
+        border: 0;
+        border-radius: 6px;
+        padding: 9px 16px;
+        background: #17685b;
+        color: #fff;
+        font: inherit;
+      }
+    </style>
   </head>
   <body>
     <div id="app"></div>
+    <section id="startup-help" class="startup-help" role="status" hidden>
+      <h1>游戏暂时没打开</h1>
+      <p>请试试重新加载。在微信内打开时，可从右上角菜单选择「在浏览器打开」。</p>
+      <button id="startup-retry" type="button">重新加载</button>
+    </section>
+    <noscript>
+      <section class="startup-help">
+        <h1>游戏暂时没打开</h1>
+        <p>请在浏览器设置中允许 JavaScript，再刷新此页。</p>
+      </section>
+    </noscript>
+    <script>
+      (function () {
+        function showHelpIfNeeded() {
+          if (!document.documentElement.hasAttribute("data-app-ready")) {
+            document.getElementById("startup-help").removeAttribute("hidden");
+          }
+        }
+        window.addEventListener("load", showHelpIfNeeded);
+        window.setTimeout(showHelpIfNeeded, 10000);
+        document.getElementById("startup-retry").addEventListener("click", function () {
+          window.location.reload();
+        });
+      }());
+    </script>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

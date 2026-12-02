@@ -7,6 +7,7 @@ const rearAngle = 0.83 * Math.PI;
 const door = { left: 0.444, right: 0.555, top: 0.335, bottom: 0.745 };
 const stainLevels = [0, 2800, 7300, 13800, 21800];
 const tearIntervals = [0, 0, 4200, 3000, 2100];
+const handheldFrameInterval = 1000 / 18;
 const movementKeys = {
   ArrowLeft: [-1, 0], a: [-1, 0], ArrowRight: [1, 0], d: [1, 0],
   ArrowUp: [0, 1], w: [0, 1], ArrowDown: [0, -1], s: [0, -1],
@@ -33,10 +34,10 @@ export function bindRoomPhoto(
   const layer = document.createElement("canvas");
   const paint = layer.getContext("2d");
   const view = createPanoramaView(frame.querySelector("canvas"));
-  const events = new AbortController();
-  const listen = { signal: events.signal };
+  const removeListeners = [];
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const camera = { yaw: 0, pitch: 0, aspect: 1, vertical: 1 };
+  const renderedCamera = { ...camera };
   let pointer;
   let previousTime;
   let idleTime = 0;
@@ -46,11 +47,17 @@ export function bindRoomPhoto(
   let bloodReady = false;
   let crowdReady = false;
   let previousTear = 0;
+  let previousSwayTime = 0;
   let ready = false;
   let needsDraw = true;
 
   function roomPoint(x, y) {
-    return panoramaPoint(camera, x, y, view.perspective);
+    return panoramaPoint(renderedCamera, x, y, view.perspective);
+  }
+
+  function listen(target, event, callback) {
+    target.addEventListener(event, callback);
+    removeListeners.push(() => target.removeEventListener(event, callback));
   }
 
   function pointsToDoor({ u, v }) {
@@ -96,16 +103,16 @@ export function bindRoomPhoto(
     ready = true;
   }
 
-  panorama.addEventListener("load", load, listen);
+  listen(panorama, "load", load);
   load();
 
-  frame.addEventListener("pointerdown", (event) => {
+  listen(frame, "pointerdown", (event) => {
     if (!event.isPrimary || event.button !== 0 || isPaused() || scareTime || !ready) return;
     pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
     frame.setPointerCapture(event.pointerId);
     frame.focus({ preventScroll: true });
-  }, listen);
-  frame.addEventListener("pointermove", (event) => {
+  });
+  listen(frame, "pointermove", (event) => {
     if (pointer?.id !== event.pointerId || isPaused() || scareTime) return;
     const dx = event.clientX - pointer.x;
     const dy = event.clientY - pointer.y;
@@ -113,8 +120,8 @@ export function bindRoomPhoto(
     Object.assign(pointer, { x: event.clientX, y: event.clientY, moved: true });
     const speed = 5.5 / frame.clientWidth;
     turn(-dx * speed, dy * speed);
-  }, listen);
-  frame.addEventListener("pointerup", (event) => {
+  });
+  listen(frame, "pointerup", (event) => {
     if (pointer?.id !== event.pointerId) return;
     const wasTap = !pointer.moved;
     pointer = undefined;
@@ -123,9 +130,13 @@ export function bindRoomPhoto(
     const x = 2 * (event.clientX - bounds.left) / bounds.width - 1;
     const y = 1 - 2 * (event.clientY - bounds.top) / bounds.height;
     if (pointsToDoor(roomPoint(x, y))) openDoor();
-  }, listen);
-  frame.addEventListener("lostpointercapture", () => { pointer = undefined; }, listen);
-  frame.addEventListener("keydown", (event) => {
+  });
+  function clearPointer() {
+    pointer = undefined;
+  }
+  listen(frame, "pointercancel", clearPointer);
+  listen(frame, "lostpointercapture", clearPointer);
+  listen(frame, "keydown", (event) => {
     if (event.altKey || event.ctrlKey || event.metaKey || isPaused() || scareTime || !ready) return;
     const direction = movementKeys[event.key] ?? movementKeys[event.key.toLowerCase()];
     if (direction) {
@@ -135,12 +146,12 @@ export function bindRoomPhoto(
       event.preventDefault();
       openDoor();
     }
-  }, listen);
-  accessibleDoor.addEventListener("click", openDoor, listen);
-  document.addEventListener("visibilitychange", () => {
+  });
+  listen(accessibleDoor, "click", openDoor);
+  listen(document, "visibilitychange", () => {
     previousTime = undefined;
     pointer = undefined;
-  }, listen);
+  });
   frame.focus({ preventScroll: true });
 
   function drawRoom(now) {
@@ -161,7 +172,8 @@ export function bindRoomPhoto(
     }
 
     const progress = state.bloodTime + state.seenScares.size * 3300;
-    const bloodLevel = stainLevels.findLastIndex((time) => progress >= time);
+    let bloodLevel = stainLevels.length - 1;
+    while (progress < stainLevels[bloodLevel]) bloodLevel--;
     const hasStains = Boolean(blood?.naturalWidth);
     const hasCrowd = Boolean(crowd?.naturalWidth);
     if (bloodLevel !== visibleBlood || bloodReady !== hasStains || crowdReady !== hasCrowd) {
@@ -185,16 +197,26 @@ export function bindRoomPhoto(
     const tear = interval && running && !reducedMotion.matches && progress % interval < 190
       ? (Math.floor(progress / interval) % 2 ? 1 : -1) * (0.025 + bloodLevel * 0.013)
       : 0;
-    if (needsDraw || resized || tear !== previousTear) {
-      view.draw(camera, tear);
+    const handheld = running && view.perspective && !pointer && !scareTime && !reducedMotion.matches;
+    const swayTime = handheld ? state.bloodTime : 0;
+    const swayChanged = swayTime ? swayTime - previousSwayTime >= handheldFrameInterval : previousSwayTime !== 0;
+    if (needsDraw || resized || tear !== previousTear || swayChanged) {
+      const swing = Math.min(1, swayTime / 600) * (1 + bloodLevel * 0.12);
+      renderedCamera.yaw = camera.yaw + swing * (Math.sin(swayTime / 775) * 0.010 + Math.sin(swayTime / 362) * 0.003);
+      renderedCamera.pitch = camera.pitch + swing * (Math.sin(swayTime / 992) * 0.007 + Math.sin(swayTime / 427) * 0.002);
+      renderedCamera.aspect = camera.aspect;
+      renderedCamera.vertical = camera.vertical;
+      view.draw(renderedCamera, tear);
       accessibleDoor.hidden = !pointsToDoor(roomPoint(0, 0));
+      frame.classList.toggle("room-signal-break", Boolean(tear));
       needsDraw = false;
       previousTear = tear;
+      previousSwayTime = swayTime;
     }
   }
   animation = requestAnimationFrame(drawRoom);
   return () => {
-    events.abort();
+    removeListeners.forEach((remove) => remove());
     cancelAnimationFrame(animation);
     view.dispose();
   };
@@ -237,10 +259,10 @@ function paintRoom(paint, panorama, blood, crowd, level) {
 }
 
 const crowdSpots = [
-  { u: 0.030, feet: 0.71, width: 0.123, after: 1, flip: true },
+  { u: 0.030, feet: 0.71, width: 0.082, after: 1, flip: true, crop: [0.31, 0, 0.60, 1] },
   { u: 0.22, feet: 0.74, width: 0.128, after: 2 },
   { u: 0.79, feet: 0.75, width: 0.148, after: 2, flip: true },
-  { u: 0.93, feet: 0.76, width: 0.124, after: 3 },
+  { u: 0.93, feet: 0.76, width: 0.111, after: 3, crop: [0.28, 0, 0.72, 1] },
   { u: 0.36, feet: 0.77, width: 0.154, after: 3, flip: true },
   { u: 0.634, feet: 0.79, width: 0.15, after: 3 },
   { u: 0.115, feet: 0.87, width: 0.185, after: 4 },
@@ -248,35 +270,65 @@ const crowdSpots = [
   { u: 0.665, feet: 0.92, width: 0.216, after: 4, flip: true },
   { u: 0.887, feet: 0.89, width: 0.181, after: 4, flip: true },
   { u: 0.386, feet: 0.91, width: 0.093, after: 4, crop: [0.0, 0.2, 0.35, 0.80] },
-  { u: 0.611, feet: 0.91, width: 0.092, after: 4, flip: true, crop: [0.64, 0.2, 0.36, 0.80] },
+  { u: 0.611, feet: 0.91, width: 0.092, after: 4, flip: true, crop: [0.4, 0.16, 0.36, 0.84] },
 ];
 
 function paintCrowd(paint, crowd, level) {
   const { width, height } = paint.canvas;
   for (const figure of crowdSpots) {
     if (level < figure.after) continue;
-    const [cropX, cropY, cropWidth, cropHeight] = figure.crop ?? [0, 0, 1, 1];
-    const sourceWidth = crowd.naturalWidth * cropWidth;
-    const sourceHeight = crowd.naturalHeight * cropHeight;
+    const group = figure.crop ? cropCrowd(crowd, figure.crop) : crowd;
+    const sourceWidth = group.naturalWidth || group.width;
+    const sourceHeight = group.naturalHeight || group.height;
     const targetWidth = width * figure.width;
     const targetHeight = targetWidth * sourceHeight / sourceWidth;
     const x = width * figure.u - targetWidth / 2;
     const y = height * figure.feet - targetHeight;
     const drawGroup = (left) => {
+      const alpha = figure.after === 4 ? 1 : [0, 0.64, 0.77, 0.89, 0.97][level];
       paint.save();
-      paint.globalAlpha = figure.after === 4 ? 0.94 : [0, 0.38, 0.58, 0.74, 0.88][level];
+      paint.translate(left + targetWidth * 0.5, y + targetHeight * 0.975);
+      paint.scale(1, 0.13);
+      const shadowRadius = targetWidth * 0.55;
+      const shadow = paint.createRadialGradient(0, 0, 0, 0, 0, shadowRadius);
+      shadow.addColorStop(0, "rgba(18, 10, 7, .72)");
+      shadow.addColorStop(1, "rgba(18, 10, 7, 0)");
+      paint.globalAlpha = alpha;
+      paint.fillStyle = shadow;
+      paint.fillRect(-shadowRadius, -shadowRadius, shadowRadius * 2, shadowRadius * 2);
+      paint.restore();
+      paint.save();
+      paint.globalAlpha = alpha;
       paint.translate(left + (figure.flip ? targetWidth : 0), y);
       paint.scale(figure.flip ? -1 : 1, 1);
-      paint.drawImage(
-        crowd, crowd.naturalWidth * cropX, crowd.naturalHeight * cropY, sourceWidth, sourceHeight,
-        0, 0, targetWidth, targetHeight,
-      );
+      paint.filter = figure.after === 4
+        ? "brightness(.88) saturate(.88)"
+        : "brightness(.78) saturate(.74)";
+      paint.drawImage(group, 0, 0, targetWidth, targetHeight);
       paint.restore();
     };
     drawGroup(x);
     if (x < 0) drawGroup(x + width);
     if (x + targetWidth > width) drawGroup(x - width);
   }
+}
+
+function cropCrowd(crowd, [left, top, width, height]) {
+  const slice = document.createElement("canvas");
+  slice.width = Math.round(crowd.naturalWidth * width);
+  slice.height = Math.round(crowd.naturalHeight * height);
+  const paint = slice.getContext("2d");
+  paint.drawImage(crowd, crowd.naturalWidth * left, crowd.naturalHeight * top,
+    slice.width, slice.height, 0, 0, slice.width, slice.height);
+  const edges = paint.createLinearGradient(0, 0, slice.width, 0);
+  edges.addColorStop(0, left > 0 ? "transparent" : "#000");
+  edges.addColorStop(0.13, "#000");
+  edges.addColorStop(0.87, "#000");
+  edges.addColorStop(1, left + width < 0.999 ? "transparent" : "#000");
+  paint.globalCompositeOperation = "destination-in";
+  paint.fillStyle = edges;
+  paint.fillRect(0, 0, slice.width, slice.height);
+  return slice;
 }
 
 function paintDoorWords(paint, level) {
@@ -288,9 +340,9 @@ function paintDoorWords(paint, level) {
   paint.font = `bold ${size}px "KaiTi", "STKaiti", "Kaiti SC", "SimSun", serif`;
   paint.textBaseline = "middle";
   paint.strokeStyle = "#3c0c0a";
-  paint.lineWidth = size * 0.065;
+  paint.lineWidth = size * 0.055;
   paint.lineJoin = "round";
-  paint.fillStyle = level > 1 ? "#c64438" : "#ad3930";
+  paint.fillStyle = level > 1 ? "#bb3d2e" : "#a9372c";
   for (const [row, line] of lettering.entries()) {
     for (const [index, character] of [...line].entries()) {
       const mark = row * 5 + index;
