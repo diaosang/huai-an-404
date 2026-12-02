@@ -55,7 +55,8 @@ export function phoneMarkup({ icon, avatar }) {
       <div class="phone-home" aria-hidden="true"><i></i></div>
       <div id="modal-root"></div>
       <div id="toast" role="status"></div>
-      <img id="jumpscare" src="${import.meta.env.BASE_URL}ai/jumpscare.webp" alt="" aria-hidden="true" hidden>
+      <img id="jumpscare" class="room-scare" src="${import.meta.env.BASE_URL}ai/jumpscare-behind.webp" alt="" aria-hidden="true" hidden>
+      <img id="jumpscare-idle" class="room-scare" src="${import.meta.env.BASE_URL}ai/jumpscare-idle.webp" alt="" aria-hidden="true" hidden>
       <div class="corruption-layer"></div>
     </main>`;
 }

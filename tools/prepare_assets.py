@@ -4,13 +4,20 @@ from collections import deque
 import json
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 
 OUTPUT = Path(__file__).resolve().parents[1] / "public" / "ai"
 PORTRAIT_KEYS = ("alan", "stranger", "chen", "mom", "self", "article")
 SCENES = (("room-view", "roomPhoto"), ("jumpscare", "jumpscare"))
 GAME_SHEETS = ("game-cartoon", "game-transitional", "game-realistic")
 SPRITE_KEYS = ("mole", "ghost", "hole", "ground")
+NARRATIVE_PHOTOS = (
+    ("lin-wan", "stranger", "stranger", (192, 192), 87),
+    ("jumpscare-behind", "jumpscareBehind", "jumpscare-behind", (1024, 1536), 90),
+    ("jumpscare-idle", "jumpscareIdle", "jumpscare-idle", (1024, 1536), 90),
+    ("room-panorama", "roomPanorama", "room-panorama", (2048, 1024), 88),
+    ("blood-stains", "bloodStains", "blood-stains", (1280, 1280), 90),
+)
 
 
 def save(image, filename, size, quality):
@@ -73,6 +80,43 @@ def cutout(image, kind):
     return image
 
 
+def stain_alpha(image):
+    image = image.convert("RGBA")
+    if image.getchannel("A").getextrema()[0] < 255:
+        return image
+
+    red, green, blue, _ = image.split()
+    darkest = ImageChops.darker(ImageChops.darker(red, green), blue)
+    image.putalpha(darkest.point(lambda value: max(0, min(255, (245 - value) * 7))))
+    return image
+
+
+def correct_room_number(panorama, room_photo):
+    """Transfer the readable 404 from the portrait photo to the panorama's plate."""
+    width, height = panorama.size
+    left, top, right, bottom = (
+        round(width * 870 / 1774),
+        round(height * 362 / 887),
+        round(width * 901 / 1774),
+        round(height * 376 / 887),
+    )
+    size = (right - left, bottom - top)
+    plate = panorama.crop((left, top, right, bottom))
+    clean_plate = plate.filter(ImageFilter.GaussianBlur(5 * width / 1774))
+    feather = Image.new("L", size)
+    ImageDraw.Draw(feather).rounded_rectangle(
+        (1, 1, size[0] - 2, size[1] - 2), radius=3, fill=255,
+    )
+    panorama.paste(clean_plate, (left, top), feather.filter(ImageFilter.GaussianBlur(1)))
+    digits = room_photo.crop((500, 587, 546, 605)).convert("L")
+    ink = ImageOps.invert(digits).point(lambda value: max(0, min(205, (value - 146) * 3)))
+    ink = ink.resize((round(width * 25 / 1774), round(height * 10 / 887)), Image.Resampling.LANCZOS)
+    panorama.paste("#38231a", (left + (size[0] - ink.width) // 2, top + (size[1] - ink.height) // 2,
+                               left + (size[0] - ink.width) // 2 + ink.width,
+                               top + (size[1] - ink.height) // 2 + ink.height), ink)
+    return panorama
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-dir", type=Path, default=OUTPUT)
@@ -90,6 +134,15 @@ def main():
     for name, key in SCENES:
         with Image.open(source / f"{name}.png") as image:
             assets[key] = save(image, name + ".webp", (960, 1440), 87)
+    for source_name, key, output_name, size, quality in NARRATIVE_PHOTOS:
+        path = source / f"{source_name}.png"
+        if path.is_file():
+            with Image.open(path) as image:
+                photo = stain_alpha(image) if key == "bloodStains" else image.convert("RGB")
+                if key == "roomPanorama":
+                    with Image.open(source / "room-view.png") as room_photo:
+                        photo = correct_room_number(photo, room_photo)
+                assets[key] = save(photo, f"{output_name}.webp", size, quality)
 
     stages = []
     for stage_number, name in enumerate(GAME_SHEETS, 1):

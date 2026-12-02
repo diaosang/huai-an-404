@@ -9,7 +9,11 @@
     "self": "/ai/self.webp",
     "article": "/ai/article.webp",
     "roomPhoto": "/ai/room-view.webp",
-    "jumpscare": "/ai/jumpscare.webp"
+    "jumpscare": "/ai/jumpscare.webp",
+    "jumpscareBehind": "/ai/jumpscare-behind.webp",
+    "jumpscareIdle": "/ai/jumpscare-idle.webp",
+    "roomPanorama": "/ai/room-panorama.webp",
+    "bloodStains": "/ai/blood-stains.webp"
   },
   "stages": [
     {

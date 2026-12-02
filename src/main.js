@@ -17,6 +17,10 @@ import { bindRoomPhoto, roomPhotoMarkup } from "./room-photo.js";
 
 const $ = (s) => document.querySelector(s);
 const publicBase = import.meta.env.BASE_URL;
+const girlName = "林晚";
+const girlAccount = "linwan_2008";
+const repeatInvitation = "玩一局玩一局玩一局玩一局";
+const winningScore = 24;
 const icons = {
   chat: '<path d="M21 11a8 8 0 0 1-8 8H8l-5 3 1-6a8 8 0 1 1 17-5Z"/><circle cx="8" cy="11" r=".7"/><circle cx="13" cy="11" r=".7"/><circle cx="18" cy="11" r=".7"/>',
   users:
@@ -50,7 +54,7 @@ const icons = {
 const icon = (name, cls = "") =>
   `<svg class="icon ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name] || icons.chat}</svg>`;
 const av = (id, cls = "") =>
-  `<img class="avatar ${cls}" data-avatar="${id}" src="${asset(id, `${publicBase}ai/${id}.webp`)}" alt="${id === "alan" ? "阿岚" : id === "stranger" ? "陌生联系人" : "联系人"}的头像">`;
+  `<img class="avatar ${cls}" data-avatar="${id}" src="${asset(id, `${publicBase}ai/${id}.webp`)}" alt="${id === "alan" ? "阿岚" : id === "stranger" ? girlName : "联系人"}的头像">`;
 let phase = "initial",
   current = "alan",
   tab = "chat",
@@ -66,11 +70,18 @@ let phase = "initial",
   holeTimeout,
   gameClock = 18,
   gameFalseTaps = 0,
+  consecutiveMisses = 0,
   gameSpawnCount = 0,
   callCount = 0,
   started = false;
 const soundscape = createSoundscape();
-let roomKnock;
+const roomState = { seenScares: new Set(), bloodTime: 0 };
+let cleanUpRoom;
+let returnToRoom = false;
+let doorCode;
+let invitation = "";
+let invitationPrompt;
+let gameCardSent = false;
 function changePhase(next) {
   phase = next;
   soundscape.setScene(next === "game" ? "game-1" : next);
@@ -210,7 +221,7 @@ const contacts = [
 ];
 const titleMap = {
   alan: "阿岚",
-  stranger: "槐安里 404",
+  stranger: girlName,
   official: "槐安里便民服务",
   chen: "陈默",
   mom: "妈妈",
@@ -317,7 +328,7 @@ function renderChat() {
   $("#details").hidden = isRequest;
   const body = $("#chat-body");
   if (isRequest) {
-    body.innerHTML = `<div class="friend-request"><div class="friend-identity">${av("stranger", "stranger-avatar")}<div><h3>槐安里 404</h3><p>账号 · huai_an_2008</p></div></div><div class="verification"><small>验证消息</small><p>想认识一下</p></div><div class="request-location"><span>来源</span>附近的人</div><button class="green-btn" id="accept-friend">通过验证</button><button class="decline-btn" id="decline-friend">忽略</button></div>`;
+    body.innerHTML = `<div class="friend-request"><div class="friend-identity">${av("stranger", "stranger-avatar")}<div><h3>${girlName}</h3><p>账号 · ${girlAccount}</p></div></div><div class="verification"><small>验证消息</small><p>想认识一下</p></div><div class="request-location"><span>来源</span>附近的人</div><button class="green-btn" id="accept-friend">通过验证</button><button class="decline-btn" id="decline-friend">忽略</button></div>`;
     body.scrollTop = 0;
     $("#accept-friend").onclick = acceptFriend;
     $("#decline-friend").onclick = () => {
@@ -366,6 +377,12 @@ function selectChoice(choiceId) {
   );
   const choice = prompt?.choices?.find((item) => item.id === choiceId);
   if (!choice || choice.used) return;
+  if (threadId === "stranger" && (choiceId === "play" || choiceId === "refuse")) {
+    if (invitation || phase !== "accepted") return;
+    addMessage(threadId, choice.reply, true);
+    respondToInvitation(choiceId);
+    return;
+  }
   choice.used = true;
   addMessage(threadId, escapeText(choice.reply), true);
   if (choice.id === "knock") {
@@ -393,7 +410,8 @@ function selectChat(id) {
   tone(540, 0.045, 0.025);
 }
 function addMessage(id, text, self = false, system = false, card = false, choices = []) {
-  messages[id].push({ text, self, system, card, choices });
+  const message = { text, self, system, card, choices };
+  messages[id].push(message);
   const c = contacts.find((c) => c.id === id);
   c.sub = text.replace(/<[^>]*>/g, "").slice(0, 28);
   c.time = "刚刚";
@@ -402,6 +420,7 @@ function addMessage(id, text, self = false, system = false, card = false, choice
   renderContacts();
   if (current === id && phoneApp.dataset.screen === "chat") renderChat();
   if (!self) tone(780, 0.12, 0.05);
+  return message;
 }
 function setCorruption(n) {
   corruption = Math.max(corruption, n);
@@ -417,7 +436,7 @@ function toggleSound() {
   $("#sound-state").textContent = muted ? "关闭" : "开启";
 }
 function modal(html, cls = "") {
-  phoneApp.inert = cls === "room-photo-modal";
+  phoneApp.inert = true;
   $("#modal-root").innerHTML =
     `<div class="modal-backdrop"><button class="overlay-pause" aria-label="暂停体验" title="暂停体验">Ⅱ</button><section class="modal ${cls}" role="dialog" aria-modal="true">${html}</section></div>`;
   $("#close-modal")?.addEventListener("click", closeModal);
@@ -470,79 +489,102 @@ function acceptFriend() {
   started = true;
   changePhase("accepted");
   knockAfter(1800, "accepted", { count: 3, intensity: 0.58, pan: -0.52 });
-  contacts[1].name = "槐安里 404";
-  setCorruption(1);
+  contacts.find(({ id }) => id === "stranger").name = girlName;
   addMessage(
     "stranger",
-    "你已添加了槐安里 404，现在可以开始聊天了。",
+    `你已添加了${girlName}，现在可以开始聊天了。`,
     false,
     true,
   );
-  renderChat();
-  later(() => addMessage("stranger", "你终于加我好友了。"), 800);
-  later(() => addMessage("stranger", "我想和你玩个游戏。"), 1700);
+  later(() => addMessage("stranger", "你终于加我好友了。"), 650);
+  later(() => {
+    invitationPrompt = addMessage(
+      "stranger",
+      "我想和你玩个游戏。\n就一局，好不好？",
+      false,
+      false,
+      false,
+      invitation ? [] : [
+        { id: "play", label: "玩一局", reply: "好，就一局。" },
+        { id: "refuse", label: "我不想玩", reply: "我不想玩。" },
+      ],
+    );
+  }, 1450);
   later(publishRuntimeDetails, 2400);
-  later(
-    () => addMessage("alan", "你通过了？快删掉它。不要打开它发的任何东西。"),
-    2000,
-  );
-  later(
-    () =>
-      addMessage(
-        "stranger",
-        "时间对上了。404 的电话刚响过一遍。你陪她玩到灯灭，我就挂电话。",
-        false,
-        false,
-        false,
-        [
-          {
-            id: "who",
-            label: "她是谁？",
-            reply: "她是谁？",
-            response: "林晚。2008 年那天她还在等人回家。手里一直攥着找老鼠的计分纸。",
-          },
-          {
-            id: "leave",
-            label: "我现在就走",
-            reply: "我现在就走，不陪你玩。",
-            response: "门已经替你关上了。现在，只有游戏能打开它。",
-          },
-        ],
-      ),
-    3600,
-  );
-  later(
-    () =>
-      addMessage(
-        "stranger",
-        `<button id="open-mini" class="mini-card"><span class="mini-top">◉ 小程序</span><strong>捉　迷　藏</strong><span class="mini-art"><i>鼠</i><i>鼠</i><i>？</i></span><small>找出藏起来的朋友</small><span class="mini-footer">槐安里儿童乐园 ${icon("arrow")}</span></button>`,
-        false,
-        false,
-        true,
-      ),
-    4700,
+  later(() => addMessage("alan", "她还在找人陪她玩？那本计分纸，我小时候就见过。"), 2400);
+}
+function sendGameCard() {
+  if (gameCardSent || phase !== "accepted") return;
+  gameCardSent = true;
+  addMessage(
+    "stranger",
+    `<button id="open-mini" class="mini-card"><span class="mini-top">小程序</span><strong>捉迷藏</strong><img class="mini-game-art" src="${publicBase}ai/mole-1.webp" alt=""><span class="mini-footer">槐安里儿童乐园 ${icon("arrow")}</span></button>`,
+    false,
+    false,
+    true,
   );
 }
+function respondToInvitation(answer) {
+  if (invitation || phase !== "accepted") return;
+  invitation = answer;
+  if (invitationPrompt) invitationPrompt.choices = [];
+  if (current === "stranger" && phoneApp.dataset.screen === "chat") renderChat();
+  if (answer === "play") {
+    later(() => {
+      if (phase !== "accepted") return;
+      addMessage("stranger", "好呀。小时候我得赢了，妈妈才让我出去。");
+      sendGameCard();
+    }, 600);
+    return;
+  }
+  const intervals = [450, 1250, 1900, 2400, 2750, 3000];
+  intervals.forEach((delay, index) => {
+    later(() => {
+      if (phase !== "accepted") return;
+      addMessage("stranger", repeatInvitation);
+      if (index === 1) setCorruption(1);
+      if (index === 3) setCorruption(2);
+      if (index === 5) {
+        setCorruption(3);
+        soundscape.knock({ count: 3, intensity: 0.7, pan: 0.24 });
+        sendGameCard();
+        later(reopenInvitedGame, 1800);
+      }
+    }, delay);
+  });
+}
+function reopenInvitedGame() {
+  if (phase !== "accepted" || invitation !== "refuse" || $(".game-modal")) return;
+  if (current !== "stranger" || phoneApp.dataset.screen !== "chat") selectChat("stranger");
+  openGame();
+}
 function openGame() {
-  if (phase !== "accepted") return;
+  if (phase !== "accepted" || $(".game-modal")) return;
   modal(
-    `<div class="mini-app-header"><span>槐安里儿童乐园</span><button id="close-modal" aria-label="关闭小程序">${icon("close")}</button></div><div class="game-intro"><h2>捉迷藏</h2><img class="game-demo" src="${publicBase}ai/mole-1.webp" alt=""><p>点老鼠，别碰白衣人。</p><button class="green-btn" id="start-game">开始</button></div>`,
+    `<div class="mini-app-header"><span>槐安里儿童乐园</span><button id="close-modal" aria-label="关闭小程序">${icon("close")}</button></div><div class="game-intro"><h2>捉迷藏</h2><img class="game-demo" src="${publicBase}ai/mole-1.webp" alt=""><p>撑过三轮，找到 ${winningScore} 只老鼠。<br>别碰白衣人。</p><button class="green-btn" id="start-game">开始</button></div>`,
     "game-modal",
   );
   $("#start-game").onclick = startGame;
+  if (invitation === "refuse") {
+    $("#close-modal").addEventListener("click", () => later(reopenInvitedGame, 1300));
+  }
 }
 function startGame() {
+  if (phase !== "accepted" && phase !== "room") return;
+  returnToRoom = phase === "room";
+  if (returnToRoom) closeRoomScene();
   changePhase("game");
   round = 1;
   score = 0;
   misses = 0;
   gameClock = 18;
   gameFalseTaps = 0;
+  consecutiveMisses = 0;
   gameSpawnCount = 0;
   gameActive = true;
   let remaining = 18;
   modal(
-    `<div class="mini-app-header"><span>槐安里儿童乐园</span></div><div class="game-top"><div><small>找到的老鼠</small><strong id="score">00</strong></div><div class="round"><span id="round">第一轮</span></div><div><small>剩余机会</small><strong id="lives">● ● ●</strong></div></div><div class="game-board" id="game-board">${Array.from({ length: 9 }, (_, i) => `<button class="hole" data-hole="${i}" aria-label="第${i + 1}个地洞"><span class="hole-interior"><span class="ai-sprite sprite-1"></span><span class="ai-sprite sprite-2"></span><span class="ai-sprite sprite-3"></span></span><span class="mole"><span class="ai-sprite sprite-1"></span><span class="ai-sprite sprite-2"></span><span class="ai-sprite sprite-3"></span><span class="ears"></span><span class="mole-face">● ᴥ ●</span></span><span class="ghost-mole"><span class="ai-sprite sprite-1"></span><span class="ai-sprite sprite-2"></span><span class="ai-sprite sprite-3"></span><i></i><b></b></span></button>`).join("")}</div><div class="game-bottom"><time id="countdown">00:18</time></div><div class="game-roundbar"><i id="roundbar"></i></div>`,
+    `<div class="mini-app-header"><span>槐安里儿童乐园</span></div><div class="game-top"><div><small>找到的老鼠</small><strong id="score">00</strong><small>目标 ${winningScore}</small></div><div class="round"><span id="round">第一轮</span></div><div><small>剩余机会</small><strong id="lives">● ● ●</strong></div></div><div class="game-board" id="game-board">${Array.from({ length: 9 }, (_, i) => `<button class="hole" data-hole="${i}" aria-label="第${i + 1}个地洞"><span class="hole-interior"><span class="ai-sprite sprite-1"></span><span class="ai-sprite sprite-2"></span><span class="ai-sprite sprite-3"></span></span><span class="mole"><span class="ai-sprite sprite-1"></span><span class="ai-sprite sprite-2"></span><span class="ai-sprite sprite-3"></span><span class="ears"></span><span class="mole-face">● ᴥ ●</span></span><span class="ghost-mole"><span class="ai-sprite sprite-1"></span><span class="ai-sprite sprite-2"></span><span class="ai-sprite sprite-3"></span><i></i><b></b></span></button>`).join("")}</div><div class="game-bottom"><time id="countdown">00:18</time></div><div class="game-roundbar"><i id="roundbar"></i></div>`,
     "game-modal",
   );
   document
@@ -561,19 +603,23 @@ function startGame() {
     $("#roundbar").style.width = `${(remaining / 18) * 100}%`;
     updateGamePressure();
     panel.classList.toggle("countdown", remaining <= 6);
-    if (remaining <= 0) {
+    if (remaining === 0) {
+      if (round === 3) {
+        endGame(score >= winningScore);
+        return;
+      }
       round++;
-      if (round < 4) soundscape.setScene(`game-${round}`);
+      soundscape.setScene(`game-${round}`);
       remaining = 18;
       gameClock = 18;
-      setCorruption(Math.min(4, round));
-      $("#round").textContent = ["", "第一轮", "第二轮", "第三轮", "她的回合"][
-        Math.min(round, 4)
-      ];
-      $(".game-modal").dataset.round = round;
-      applyGameMedia(Math.min(round, 3));
+      setCorruption(round);
+      $("#round").textContent = ["", "第一轮", "第二轮", "第三轮"][round];
+      $("#countdown").textContent = "00:18";
+      $("#roundbar").style.width = "100%";
+      panel.classList.remove("countdown");
+      panel.dataset.round = round;
+      applyGameMedia(round);
       updateGamePressure();
-      if (round >= 4) loseGame("你数完了。现在，轮到她找你。");
     }
   }, 1000);
   spawnMole();
@@ -594,17 +640,20 @@ function spawnMole() {
     (round === 1 ? 0.08 : round === 2 ? 0.25 : 0.45) + progress * 0.1;
   el.classList.add("up");
   el.classList.toggle("ghost", isGhost);
-  const baseDuration = [0, 1660, 920, 500][Math.min(round, 3)];
+  const baseDuration = [0, 1800, 1100, 740][round];
   const ramp = progress * (round === 1 ? 380 : round === 2 ? 260 : 155);
   const duration = Math.max(
-    round === 1 ? 680 : round === 2 ? 390 : 260,
-    baseDuration - ramp - Math.min(score * 14, 220),
+    round === 1 ? 1100 : round === 2 ? 720 : 500,
+    baseDuration - ramp - Math.min(score * 4, 100),
   );
   el.style.setProperty("--mole-visible", `${duration}ms`);
   updateGamePressure();
   holeTimeout = later(() => {
     if (!gameActive) return;
-    if (!isGhost) loseLife("你没来得及。它已经记住你了。");
+    if (!isGhost && ++consecutiveMisses === 2) {
+      consecutiveMisses = 0;
+      loseLife();
+    }
     if (!gameActive) return;
     el.classList.remove("up");
     activeHole = -1;
@@ -626,7 +675,7 @@ function hitHole(el) {
     tone(72, 0.12, 0.045, "sawtooth");
     if (gameFalseTaps >= 2) {
       gameFalseTaps = 0;
-      loseLife("你敲错了。她就在你手边。");
+      loseLife();
     }
     return;
   }
@@ -637,9 +686,10 @@ function hitHole(el) {
   if (el.classList.contains("ghost")) {
     tone(85, 0.4, 0.15, "sawtooth");
     setCorruption(Math.min(4, corruption + 1));
-    loseLife("你碰到她了。屏幕另一边也有人碰到了你。");
+    loseLife();
   } else {
     score++;
+    consecutiveMisses = 0;
     $("#score").textContent = String(score).padStart(2, "0");
     tone(250 + score * 12, 0.08, 0.08, "triangle");
     gameFalseTaps = 0;
@@ -661,7 +711,7 @@ function updateGamePressure({ force = false } = {}) {
   );
   panel.dataset.pressure = String(Math.max(pressure, Number(panel.dataset.pressure || 0)));
 }
-function loseLife(reason = "你没来得及。她记住你了。") {
+function loseLife() {
   if (!gameActive) return;
   misses++;
   $("#lives").textContent = Array.from({ length: 3 }, (_, i) =>
@@ -674,30 +724,50 @@ function loseLife(reason = "你没来得及。她记住你了。") {
   updateGamePressure({ force: true });
   later(() => panel.classList.remove("impact"), 280);
   tone(110, 0.2, 0.08, "square");
-  if (misses >= 3) loseGame(reason);
+  if (misses >= 3) endGame(false);
 }
-function loseGame(reason) {
+function endGame(won) {
   gameActive = false;
   clearInterval(gameTimer);
   cancelLater(holeTimeout);
-  changePhase("failed");
-  knockAfter(550, "failed", { count: 4, intensity: 0.86, pan: 0.3 });
+  changePhase(won ? "won" : "failed");
+  if (won) {
+    doorCode = String(1000 + Math.floor(Math.random() * 9000));
+    addMessage("stranger", `你赢了。这是门的密码。\n${doorCode}`);
+    modal(
+      `<div class="game-result game-won"><h2>你赢了</h2><p>开门密码</p><output id="door-code">${doorCode}</output><button id="leave-game" class="dark-btn">${returnToRoom ? "回到房间" : "继续"}</button></div>`,
+      "game-modal",
+    );
+    $("#leave-game").onclick = continueAfterGame;
+    return;
+  }
   setCorruption(3);
+  knockAfter(550, "failed", { count: 4, intensity: 0.86, pan: 0.3 });
   modal(
-    `<div class="game-over"><span class="paper-label">游戏结束 / GAME OVER</span><h2>找 到 你 了</h2><p>${reason}</p><div class="final-score">${String(score).padStart(2, "0")}<small>只老鼠 · ${round} 轮</small></div><button id="leave-game" class="dark-btn">返回聊天</button></div>`,
+    `<div class="game-result game-failed"><p class="loss-chant" aria-hidden="true">${Array.from({ length: 14 }, () => "<span>你又输了你又输了</span>").join("")}</p><h2>你又输了你又输了</h2><button id="leave-game" class="dark-btn">${returnToRoom ? "回到房间" : "返回聊天"}</button></div>`,
     "game-modal",
   );
-  $("#leave-game").onclick = beginCalls;
+  $("#leave-game").onclick = continueAfterGame;
   later(() => {
-    if (phase === "failed") beginCalls();
-  }, 6500);
+    if (phase === "failed") continueAfterGame();
+  }, 4200);
+}
+function continueAfterGame() {
+  if (!["won", "failed"].includes(phase)) return;
+  if (returnToRoom) {
+    returnToRoom = false;
+    openRoomScene();
+    return;
+  }
+  beginCalls();
 }
 function beginCalls() {
-  if (phase !== "failed") return;
+  if (!["won", "failed"].includes(phase) || returnToRoom) return;
+  const won = phase === "won";
   closeModal();
   changePhase("call");
   selectChat("stranger");
-  addMessage("stranger", "游戏已经结束了。你怎么还不接电话？");
+  addMessage("stranger", won ? "你来帮我开门吧。我把镜头转过来。" : "你又输了你又输了");
   addMessage("alan", "你也听见敲门声了吗？");
   renderChat();
   callCount = 0;
@@ -707,7 +777,7 @@ function showCall() {
   if (phase !== "call" || $(".call-modal")) return;
   callCount++;
   modal(
-    `<div class="call-noise"></div><div class="call-profile">${av("stranger", "stranger-avatar")}<h2>${callCount > 2 ? "你楼下的人" : "槐安里 404"}</h2><p>邀请你进行视频通话</p></div><div class="call-controls"><button id="reject-call"><i class="reject">${icon("phone")}</i><span>拒绝</span></button><button id="answer-call"><i class="answer">${icon("video")}</i><span>接听</span></button></div>`,
+    `<div class="call-noise"></div><div class="call-profile">${av("stranger", "stranger-avatar")}<h2>${girlName}</h2><p>邀请你进行视频通话</p></div><div class="call-controls"><button id="reject-call"><i class="reject">${icon("phone")}</i><span>拒绝</span></button><button id="answer-call"><i class="answer">${icon("video")}</i><span>接听</span></button></div>`,
     "call-modal",
   );
   const ring = () => {
@@ -721,56 +791,86 @@ function showCall() {
   $("#reject-call").onclick = () => {
     clearInterval(ringTimer);
     closeModal();
-    addMessage("stranger", `[未接来电 ${callCount}] 我知道你在。`);
+    addMessage("stranger", `[未接来电 ${callCount}] 门还没有开。`);
     later(showCall, 2200);
   };
   $("#answer-call").onclick = answerCall;
 }
 function answerCall() {
   clearInterval(ringTimer);
+  openRoomScene();
+}
+function openRoomScene() {
   changePhase("room");
   setCorruption(4);
-  modal(roomPhotoMarkup(asset("roomPhoto", `${publicBase}ai/room-view.webp`)), "room-photo-modal");
+  const panorama = asset("roomPanorama", `${publicBase}ai/room-panorama.webp`);
+  const blood = asset("bloodStains", `${publicBase}ai/blood-stains.webp`);
+  modal(roomPhotoMarkup(panorama, blood), "room-photo-modal");
   $(".overlay-pause").hidden = true;
-  $(".room-photo-modal").setAttribute("aria-label", "404 室");
-  bindRoomPhoto($(".room-photo-frame"), {
-    onInspect(id) {
-      if (id === "telephone") tone(329, 0.42, 0.05);
-      if (id === "door") soundscape.knock({ count: 2, intensity: 0.67, pan: 0.26 });
-    },
+  const room = $(".room-photo-modal");
+  room.setAttribute("aria-label", "404 室");
+  room.insertAdjacentHTML("beforeend", '<div class="room-lock" hidden></div>');
+  cleanUpRoom = bindRoomPhoto($(".room-photo-frame"), {
+    state: roomState,
+    onDoor: openDoorLock,
     onScare: scare,
-    onFinish: finish,
+    onKnock: () => soundscape.knock({ count: 2, intensity: 0.69, pan: 0.28 }),
+    isPaused: () => paused || !room.querySelector(".room-lock").hidden,
   });
-  function knockInRoom() {
-    roomKnock = later(
-      () => {
-        if (phase !== "room") return;
-        soundscape.knock({
-          count: 2 + Math.floor(Math.random() * 2),
-          intensity: 0.72,
-          pan: 0.34,
-        });
-        knockInRoom();
-      },
-      roomKnock ? 12000 + Math.random() * 9000 : 2800,
-    );
-  }
-  roomKnock = undefined;
-  knockInRoom();
 }
-function scare(onDismiss) {
-  const el = $("#jumpscare");
+function closeRoomScene() {
+  cleanUpRoom?.();
+  cleanUpRoom = undefined;
+  document.querySelectorAll(".room-scare").forEach((image) => { image.hidden = true; });
+}
+function openDoorLock() {
+  if (phase !== "room") return;
+  const lock = $(".room-lock");
+  if (!lock || !lock.hidden) return;
+  const frame = $(".room-photo-frame");
+  frame.inert = true;
+  lock.hidden = false;
+  lock.innerHTML = `<section class="lock-panel" aria-labelledby="lock-title"><button type="button" id="close-lock" aria-label="关闭密码锁">${icon("close")}</button><h2 id="lock-title">门锁</h2>${doorCode
+    ? '<form id="door-password-form"><label for="door-password">输入四位密码</label><input id="door-password" type="text" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required><p id="lock-error" role="status" hidden>密码不对。再想一想。</p><button class="dark-btn" type="submit">开门</button></form>'
+    : '<p>钥匙留在最后一关。赢了才有开门密码。</p><button id="retry-game" class="dark-btn">再玩一局</button>'}</section>`;
+  $("#close-lock").onclick = () => {
+    lock.hidden = true;
+    frame.inert = false;
+    frame.focus({ preventScroll: true });
+  };
+  $("#close-lock").focus({ preventScroll: true });
+  if (!doorCode) {
+    $("#retry-game").onclick = startGame;
+    return;
+  }
+  $("#door-password-form").onsubmit = (event) => {
+    event.preventDefault();
+    if ($("#door-password").value !== doorCode) {
+      $("#lock-error").hidden = false;
+      $("#door-password").select();
+      tone(105, 0.17, 0.1);
+      return;
+    }
+    finish();
+  };
+}
+function scare(kind) {
+  if (phase !== "room") return;
+  const el = kind === "behind" ? $("#jumpscare") : $("#jumpscare-idle");
   el.hidden = false;
-  tone(47, 0.85, 0.22, "sawtooth");
-  tone(1760, 0.4, 0.08, "square");
-  later(() => {
-    el.hidden = true;
-    onDismiss?.();
-  }, 850);
+  if (kind === "behind") {
+    tone(47, 0.85, 0.22, "sawtooth");
+    tone(1760, 0.4, 0.08, "square");
+  } else {
+    tone(61, 0.8, 0.19, "sawtooth");
+    tone(1120, 0.47, 0.07, "triangle");
+  }
+  later(() => { el.hidden = true; }, 1000);
 }
 function finish() {
+  if (phase !== "room" || !doorCode) return;
+  closeRoomScene();
   corruption = 0;
-  cancelLater(roomKnock);
   changePhase("ended");
   setCorruption(1);
   modal(
@@ -808,24 +908,32 @@ function send() {
   syncComposer();
   addMessage(current, escapeText(text), true);
   const id = current;
+  if (id === "stranger" && phase === "accepted") {
+    const refuse = /不.{0,4}玩|拒绝|没空|不行|不可以|算了|别.{0,4}玩|^(不|不要|不用|no)[。！!，,\s]*$/i.test(text);
+    const play = /^(好|好吧|好呀|可以|行|来吧|玩|玩一局|开始|yes)[。！!，,\s]*$/i.test(text);
+    if (refuse || play) {
+      respondToInvitation(refuse ? "refuse" : "play");
+      return;
+    }
+    if (!invitation) {
+      later(() => {
+        if (!invitation && phase === "accepted") addMessage("stranger", "我在门口等你。你陪我玩一局吗？");
+      }, 650);
+    }
+    return;
+  }
   later(() => {
     const reply =
       id === "alan"
         ? phase === "initial"
           ? /谁|哪|404|头像|好友/.test(text)
-            ? "就是那个写着 404 的号。我点开她的资料，看到备注里有你家门牌。"
+            ? "她叫林晚。原来住在 404，2008 年后我就没见过她。"
             : "别发语音。刚才你那条语音下面，还有另一个人在喘气。"
           : phase === "ended"
             ? "别回头。去睡吧。"
             : "刚才进电梯的人按了四楼。我们这栋楼没有四楼。"
         : id === "stranger"
-          ? phase === "accepted"
-            ? /设备|型号|机型|时间|公网|地址|\bip\b/i.test(text)
-              ? "旧登记册里只有门牌。刚刚电话响过，你那一栏才亮起来。"
-              : /不玩|走|删|拉黑/.test(text)
-                ? "我之前也把她删过。第二天，她在通话记录里。"
-                : "小时候谁找得最多，谁就先走。她把这一条记得很清楚。"
-            : "我知道你在。接电话。"
+          ? "门还没有开。"
           : id === "mom"
             ? "妈在。早点睡，别玩手机了。"
             : "你那边怎么有敲门声？";
@@ -865,6 +973,7 @@ function showChatActions() {
   $("#saved-action").onclick = showFavorites;
 }
 function reset() {
+  closeRoomScene();
   scheduled = [];
   clearInterval(gameTimer);
   cancelLater(holeTimeout);
@@ -911,14 +1020,14 @@ $("#voice").onclick = () => {
   else
     toast(
       current === "stranger"
-        ? "对方暂时无法接通。也许，他会打过来。"
+        ? "对方暂时无法接通。"
         : "对方未接听。",
     );
 };
 $("#details").onclick = () => {
   const info =
     current === "stranger"
-      ? `账号 · huai_an_2008<br>来源 · 附近的人<br>设备 · ${escapeText(deviceLabel)}<br>公网 IP · ${escapeText(ipLabel())}<br>本地时间 · ${escapeText(localDateTime())}`
+      ? `账号 · ${girlAccount}<br>来源 · 附近的人<br>设备 · ${escapeText(deviceLabel)}<br>公网 IP · ${escapeText(ipLabel())}<br>本地时间 · ${escapeText(localDateTime())}`
       : "已添加至联系人";
   modal(
     `<button class="modal-close" id="close-modal" aria-label="关闭">${icon("close")}</button><h2>聊天详情</h2><div class="details-identity">${av(current)}<div><strong>${titleMap[current]}</strong><p>${info}</p></div></div><div class="setting-group"><button id="detail-saved"><span>${icon("bookmark")}收藏</span>${icon("arrow")}</button></div>`,
@@ -949,7 +1058,7 @@ function pause() {
 $("#pause").onclick = pause;
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") pause();
-  if ((e.ctrlKey || e.metaKey) && e.key === "k") {
+  if (!phoneApp.inert && (e.ctrlKey || e.metaKey) && e.key === "k") {
     e.preventDefault();
     openList("chat");
     $("#search").focus();
